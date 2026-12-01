@@ -57,7 +57,7 @@
  *   granted, and every grant is used by a declare (no stale privilege);
  *   `session access` is the only call left to the platform (rpcd grants it
  *   to every session through its `unauthenticated` group);
- * - four declared calls are granted by no group of the dashboard, each
+ * - five declared calls are granted by no group of the dashboard, each
  *   by another package's own group: the add-on's `vantage.collector
  *   report` (below), luci-app-vantage-traffic's `luci.vantage.traffic
  *   hosts` (below; declared once without parameters, called only after
@@ -65,14 +65,21 @@
  *   `luci.wireguard getWgInstances`
  *   (luci-proto-wireguard's rpcd plugin, the call of its status page:
  *   the WireGuard interfaces and their peers, without private or
- *   preshared keys; it takes no argument and writes nothing), and the
+ *   preshared keys; it takes no argument and writes nothing), LuCI's
+ *   `luci.upnp get_status` (luci-app-upnp's rpcd plugin, the call of its
+ *   status page: the port maps miniupnpd made for clients; it takes no
+ *   argument and writes nothing, #185), and the
  *   provider tiles' `vantage.tile.<id> status` (#129: another package's
  *   data for a tile the dashboard draws itself). LuCI's group
  *   luci-proto-wireguard grants the WireGuard call to read, so only a
  *   login that holds that group is answered; the dashboard's ACL says
  *   nothing of the object. It is declared once, in the dashboard, in one
  *   exact form without parameters, and called without arguments; the
- *   object's other methods, which make keys, are declared nowhere;
+ *   object's other methods, which make keys, are declared nowhere. The
+ *   UPnP call likewise, granted by LuCI's group luci-app-upnp and made
+ *   only where LuCI's menu lets this login open the UPnP page, which
+ *   asks for that group: its other method, delete_rule, which removes a
+ *   map and restarts the daemon, is declared nowhere;
  * - the provider tiles' call is the one other dynamic declare: in the
  *   dashboard, in one exact helper (TILE_HELPER) whose object is the
  *   fixed prefix `vantage.tile.` and an id of a-z only, checked by the
@@ -197,14 +204,46 @@
  *   cursor and fs's chmod, lstat, mkdir, open, readfile, rename and
  *   writefile only; it opens /proc/net/nf_conntrack to read it line by
  *   line, reads the accounting switch (bounded), makes one read-only
- *   neighbour dump each for IPv4 and IPv6 and reads one uci option, the
- *   theme's vantage_theme.appearance.power; it writes only its state in
+ *   neighbour dump each for IPv4 and IPv6 and reads two uci options, the
+ *   theme's vantage_theme.appearance.power and .rates (Low-power router
+ *   and Client rates, #178: the window a read serves); it writes only its state in
  *   /var/run/vantage-traffic, a directory it makes 0700 and refuses when
  *   others may enter it, through files written 0600 beside the ones they
  *   replace (state.json, answer.json; a lock file), reads back only those
  *   (bounded), runs nothing, and its answer holds MACs and counts, never
  *   an address; altered copies of it check that these rules catch each
  *   breach.
+ *
+ * luci-app-vantage-tailscale, the opt-in Tailscale tile (#188;
+ * VANTAGE_TAILSCALE_PKG: another copy of it):
+ *
+ * - one group, `vantage-tile-tailnet` (a provider's, docs/TILES.md):
+ *   vantage.tile.tailnet status to read and nothing else, no write
+ *   section; no group of the dashboard or the other add-ons grants it;
+ * - the service runs as root, procd's default, which may publish its
+ *   object without a rule of ubusd's: the package brings no such rule
+ *   (/usr/share/acl.d, which would let another account publish the
+ *   object in its place while the service is down, and be handed the
+ *   viewers' sessions), its init script names no user, and nothing of
+ *   it signals ubusd (a second read of ubusd's rules, which a hangup
+ *   makes, works from freed memory in OpenWrt 24.10 and 25.12); its
+ *   removal sends rpcd alone a hangup, to let go of the group. As root
+ *   it could change Tailscale over its socket: what keeps it to the one
+ *   read is the code below, with nothing a caller sends reaching the
+ *   socket;
+ * - the service (/usr/libexec/vantage/tailnet) imports uloop, ubus's
+ *   connect and the module alone, publishes that one object with its one
+ *   method, which takes nothing (rpcd's session is named and never
+ *   read), answers the module's tile of one read, keeps nothing else, and
+ *   starts, reads and writes nothing;
+ * - the module (vantage.tailnet) imports the socket module alone, opens
+ *   one AF_UNIX stream socket to tailscaled's own path, sends one
+ *   request, `GET /localapi/v0/status` (no body, no Origin or Referer),
+ *   within a time budget and a size cap, both pinned; every line that
+ *   reads a field of tailscaled's status is pinned, those fields are the
+ *   tile's (never AuthURL, keys, endpoints, owners), and nothing is read
+ *   by a computed name but its own tables; altered copies of both check
+ *   that these rules catch each breach.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -268,7 +307,7 @@ const TRAFFIC_PROBE = "\t\t\t\tL.resolveDefault(ui.menu.load(), null),\n" +
 	"\t\t\t\t/* per-device traffic is a package and a group of its own: without either, no call (takeTraffic) */\n" +
 	"\t\t\t\tL.resolveDefault(callAccess('access-group', 'luci-app-vantage-traffic', 'read'), false)\n\t\t\t]);\n\t\t}).then(function(r) {\n";
 const TRAFFIC_ASK = "\t\tif (slow && this.canTraffic && !this.trafficCall && !(now < this.trafficNext))\n" +
-	"\t\t\tthis.trafficCall = callTraffic().then(null, function(e) { return self.trafficFailed(e); }).then(function(v) { self.trafficGot = v; self.trafficCall = null; });\n";
+	"\t\t\tthis.trafficCall = callTraffic().then(null, function(e) { return self.trafficFailed(e); }).then(function(v) { self.trafficGot = v; self.trafficCall = null; self.trafficCame(); });\n";
 /* And LuCI's own WireGuard status (luci-proto-wireguard's rpcd plugin):
    `wg show all dump` by interface, each with its peers (name, public key,
    endpoint, allowed IPs, last handshake, byte counters, keepalive); the
@@ -282,6 +321,19 @@ const TRAFFIC_ASK = "\t\tif (slow && this.canTraffic && !this.trafficCall && !(n
 const WIREGUARD_CALL = 'luci.wireguard getWgInstances';
 const WIREGUARD_GROUP = 'luci-proto-wireguard';
 const WIREGUARD_DECLARE = "var callWireguard = rpc.declare({ object: 'luci.wireguard', method: 'getWgInstances', expect: { '': {} }, reject: true });";
+/* And LuCI's own UPnP status (luci-app-upnp's rpcd plugin, #185): the
+   port maps miniupnpd made for clients, as nft (or iptables) lists them,
+   with their lease file's descriptions and ends and a host hint's name;
+   the plugin takes no argument and writes nothing. No group of the
+   dashboard grants it: LuCI's group for it does (UPNP_GROUP, read), so
+   the call fails for a login without that group, and where the package
+   is not installed. This one method only, declared in this one form, a
+   request of its own (the plugin runs nft inside rpcd: no poll waits on
+   it): the object's other, delete_rule, removes a map and restarts
+   miniupnpd. */
+const UPNP_CALL = 'luci.upnp get_status';
+const UPNP_GROUP = 'luci-app-upnp';
+const UPNP_DECLARE = "var callUpnp = rpc.declare({ object: 'luci.upnp', method: 'get_status', expect: { '': {} }, reject: true, nobatch: true });";
 /* And the provider tiles (#129): another package's ubus object
    vantage.tile.<id>, its method status, which takes nothing and answers
    data the dashboard checks and draws as text. No group of the dashboard
@@ -419,6 +471,23 @@ function wireguardProblems(srcs) {
 			if (m[1].trim() !== '') out.push(`${file}: callWireguard(${m[1]})`);
 	}
 	if (declares !== 1) out.push(`${declares} declares of luci.wireguard`);
+	return out;
+}
+/* LuCI's UPnP status in `srcs`, as wireguardProblems: one declare of the
+   object, in the dashboard, exactly UPNP_DECLARE, and no call that
+   passes an argument. */
+function upnpProblems(srcs) {
+	const out = [];
+	let declares = 0;
+	for (const { file, text } of srcs) {
+		for (const m of text.matchAll(/^.*\bobject\s*:\s*['"]luci\.upnp\b.*$/gm)) {
+			declares++;
+			if (!file.endsWith('view/vantage/overview.js') || m[0] !== UPNP_DECLARE) out.push(`${file}: ${m[0].trim()}`);
+		}
+		for (const m of text.matchAll(/\bcallUpnp\b\s*\(([^)]*)\)/g))
+			if (m[1].trim() !== '') out.push(`${file}: callUpnp(${m[1]})`);
+	}
+	if (declares !== 1) out.push(`${declares} declares of luci.upnp`);
 	return out;
 }
 
@@ -753,10 +822,10 @@ test('the JavaScript is analysable', () => {
 
 test('every declared call is granted and every grant is used', () => {
 	const granted = grantedCalls();
-	/* the four calls another package's group grants, and no fifth: per-device traffic, LuCI's WireGuard status
-	   and the provider tiles' status (their own tests below), and the collector's report, which the add-on's
-	   view group grants, and that group grants nothing else; so does per-device traffic's */
-	assert.deepEqual(foreignCalls(sources), [ TRAFFIC_CALL, WIREGUARD_CALL, COLLECTOR_CALL, TILE_CALL ], 'declared but not granted by the dashboard');
+	/* the five calls another package's group grants, and no sixth: per-device traffic, LuCI's WireGuard and
+	   UPnP status and the provider tiles' status (their own tests below), and the collector's report, which
+	   the add-on's view group grants, and that group grants nothing else; so does per-device traffic's */
+	assert.deepEqual(foreignCalls(sources), [ UPNP_CALL, TRAFFIC_CALL, WIREGUARD_CALL, COLLECTOR_CALL, TILE_CALL ], 'declared but not granted by the dashboard');
 	assert.deepEqual([ ...pairs(apsAcl[APS_VIEW_GROUP].read.ubus) ], [ COLLECTOR_CALL ]);
 	assert.deepEqual([ ...pairs(trafficAcl[TRAFFIC_GROUP].read.ubus) ], [ TRAFFIC_CALL ]);
 	assert.deepEqual([ ...granted ].filter(k => !declared.has(k)).sort(), [], 'granted but never declared');
@@ -984,8 +1053,8 @@ test('negative controls: any other call no group grants, another method or form 
 		[ 'the same in the firewall overview', add(FIREWALL_VIEW, "var callWgKeys = rpc.declare({ object: 'luci.wireguard', method: 'generatePsk' });"), 'luci.wireguard generatePsk' ]
 	]) {
 		assert.notDeepEqual(mutant, sources, what + ': the mutation applies');
-		assert.deepEqual(foreignCalls(mutant), [ TRAFFIC_CALL, WIREGUARD_CALL, COLLECTOR_CALL, TILE_CALL, extra ].sort(), what);
-		assert.notDeepEqual(foreignCalls(mutant), [ TRAFFIC_CALL, WIREGUARD_CALL, COLLECTOR_CALL, TILE_CALL ], what);
+		assert.deepEqual(foreignCalls(mutant), [ UPNP_CALL, TRAFFIC_CALL, WIREGUARD_CALL, COLLECTOR_CALL, TILE_CALL, extra ].sort(), what);
+		assert.notDeepEqual(foreignCalls(mutant), [ UPNP_CALL, TRAFFIC_CALL, WIREGUARD_CALL, COLLECTOR_CALL, TILE_CALL ], what);
 	}
 	/* its one form: this method, no parameters, in the dashboard, once */
 	for (const [ what, mutant, why ] of [
@@ -1008,6 +1077,62 @@ test('negative controls: any other call no group grants, another method or form 
 	assert.match(callProblems(add(DASH, "callWireguard.call(null, 'x');")).join('\n'), /overview\.js: callWireguard used other than in a direct call/);
 	/* a declare spelled so that its object is not a literal is no declare the analysis can read */
 	assert.match(analyse(add(DASH, "var callW = rpc.declare({ object: 'luci.' + 'wireguard', method: 'generatePsk' });")).problems.join('\n'), /overview\.js: 1 rpc\.declare\(\) call\(s\) with a non-literal object or method/);
+});
+
+test('LuCI\'s UPnP status: this one read, declared once without parameters, asked for only where LuCI\'s menu lets the login open the UPnP page; the dashboard grants nothing of it', () => {
+	assert.deepEqual(upnpProblems(sources), []);
+	const view = sources.find(s => s.file.endsWith('view/vantage/overview.js')).text;
+	assert.ok(view.includes('\n' + UPNP_DECLARE + '\n'), 'the declare, a line of its own');
+	assert.doesNotMatch(UPNP_DECLARE, /\b(params|filter)\b/);
+	/* one call, behind LuCI's own answer: the UPnP page in this login's menu, which LuCI gives only to a holder of
+	   the package's group (its menu.d entry depends on it); any other login, and a router without the package,
+	   asks for nothing */
+	assert.equal([ ...view.matchAll(/\bcallUpnp\s*\(/g) ].length, 1, 'called in one place');
+	assert.ok(view.includes("\t\tif (!this.upnpMay) this.upnpMay = L.resolveDefault(ui.menu.load(), null).then(upnpPage);\n" +
+		"\t\treturn this.upnpMay.then(function(may) {\n\t\t\tif (may !== true) { self.upnpOff = true; return null; }\n\t\t\tvar asked = Date.now();\n\t\t\tvar call = self.upnpCall = callUpnp().then("),
+		'the call follows a yes from the menu, and nothing else');
+	assert.equal([ ...view.matchAll(/\b\w+\.upnpMay\b/g) ].length, 3, 'the menu\'s answer is set in one place and read in one');
+	assert.ok(view.includes("var LUCI_UPNP = [ 'admin', 'services', 'upnp' ];\n"), 'the page luci-app-upnp\'s menu.d file names');
+	/* no group of the dashboard, and none of the add-ons, mentions the object or LuCI's group: the ACL files stay as they were */
+	for (const [ name, g ] of Object.entries(acl).concat(Object.entries(apsAcl), Object.entries(trafficAcl))) {
+		assert.notEqual(name, UPNP_GROUP);
+		for (const kind of [ 'read', 'write' ])
+			for (const k of pairs((g[kind] || {}).ubus)) assert.ok(!/^luci\.upnp\b/.test(k), `${name}.${kind}: ${k}`);
+	}
+	assert.doesNotMatch(JSON.stringify(acl) + JSON.stringify(apsAcl) + JSON.stringify(trafficAcl), /upnp/i);
+});
+
+test('negative controls: the method that removes a map, another form of LuCI\'s UPnP call, or an argument to it, fails', () => {
+	const DASH = 'view/vantage/overview.js';
+	const swap = to => mutate(DASH, t => { assert.ok(t.includes(UPNP_DECLARE)); return t.replace(UPNP_DECLARE, to); });
+	const add = (file, code) => mutate(file, t => t + '\n' + code + '\n');
+	const five = [ UPNP_CALL, TRAFFIC_CALL, WIREGUARD_CALL, COLLECTOR_CALL, TILE_CALL ];
+	/* the allowance is for that one call: delete_rule rides on nothing, here or in the firewall overview */
+	for (const [ what, mutant ] of [
+		[ 'the method that removes a map', add(DASH, "var callUpnpDel = rpc.declare({ object: 'luci.upnp', method: 'delete_rule', params: [ 'token' ] });") ],
+		[ 'the same in the firewall overview', add(FIREWALL_VIEW, "var callUpnpDel = rpc.declare({ object: 'luci.upnp', method: 'delete_rule', params: [ 'token' ] });") ],
+		[ 'LuCI\'s init action, which its group grants to read too', add(DASH, "var callInit = rpc.declare({ object: 'luci', method: 'setInitAction', params: [ 'name', 'action' ] });") ]
+	]) {
+		assert.notDeepEqual(mutant, sources, what + ': the mutation applies');
+		assert.notDeepEqual(foreignCalls(mutant), five, what);
+	}
+	/* its one form: this method, no parameters, in the dashboard, once */
+	for (const [ what, mutant, why ] of [
+		[ 'a parameter', swap(UPNP_DECLARE.replace("method: 'get_status',", "method: 'get_status', params: [ 'token' ],")), /overview\.js: var callUpnp = .*params/ ],
+		[ 'another method under the name', swap(UPNP_DECLARE.replace('get_status', 'delete_rule')), /overview\.js: var callUpnp = .*delete_rule/ ],
+		[ 'a filter on the reply', swap(UPNP_DECLARE.replace('reject: true', 'reject: true, filter: function(r) { return r; }')), /overview\.js: var callUpnp = .*filter/ ],
+		[ 'without reject: a failed call would read as no maps', swap(UPNP_DECLARE.replace(", reject: true", '')), /overview\.js: var callUpnp = / ],
+		[ 'a second declare', add(DASH, "var callUpnp2 = rpc.declare({ object: 'luci.upnp', method: 'get_status', params: [ 'x' ] });"), /2 declares of luci\.upnp/ ],
+		[ 'a declare in a module', add('vantage/model.js', UPNP_DECLARE), /model\.js: var callUpnp = / ],
+		[ 'no declare at all', swap(''), /0 declares of luci\.upnp/ ],
+		[ 'an argument', add(DASH, "callUpnp('1');"), /overview\.js: callUpnp\('1'\)/ ],
+		[ 'an argument, spaced', add(DASH, 'callUpnp ( { token: 1 } );'), /overview\.js: callUpnp\( \{ token: 1 \} \)/ ]
+	]) {
+		assert.notDeepEqual(mutant, sources, what + ': the mutation applies');
+		assert.match(upnpProblems(mutant).join('\n'), why, what);
+	}
+	/* and it is only ever called directly, like every declared call */
+	assert.match(callProblems(add(DASH, 'var u = callUpnp; u();')).join('\n'), /overview\.js: callUpnp used other than in a direct call/);
 });
 
 /* The provider tiles' calls in `srcs`: the helper in its one form, in the
@@ -2586,8 +2711,9 @@ const TRAFFIC_PINS = [
 		'const TABLE = \'/proc/net/nf_conntrack\';',
 		'const ACCT = \'/proc/sys/net/netfilter/nf_conntrack_acct\';',
 		'const DIR = \'/var/run/vantage-traffic\';',
-		'const THEME = \'vantage_theme\';    // read only: is Low-power router on',
-		'return cursor().get(THEME, \'appearance\', \'power\') == \'low\';',
+		'const THEME = \'vantage_theme\';    // read only: Low-power router, Client rates',
+		'if (cursor().get(THEME, \'appearance\', \'power\') == \'low\')',
+		'return (cursor().get(THEME, \'appearance\', \'rates\') == \'2\') ? FAST_MS : WINDOW_MS;',
 		'let v = readfile(ACCT, 8);',
 		'let st = lstat(DIR);',
 		'mkdir(DIR, 0700);',
@@ -2614,7 +2740,8 @@ const TRAFFIC_PINS = [
 	[ '\\block\\b', [ 'let lock = open(DIR + \'/lock\', \'a\', 0600);', 'if (!lock || lock.lock(\'xn\') !== true)' ] ],
 	[ '\\bcursor\\b', [
 		'import { cursor } from \'uci\';',
-		'return cursor().get(THEME, \'appearance\', \'power\') == \'low\';'
+		'if (cursor().get(THEME, \'appearance\', \'power\') == \'low\')',
+		'return (cursor().get(THEME, \'appearance\', \'rates\') == \'2\') ? FAST_MS : WINDOW_MS;'
 	] ],
 	/* two read-only dumps, the neighbour tables of IPv4 and IPv6 */
 	[ '\\b(?:rtnl|family)\\b', [
@@ -2635,7 +2762,7 @@ const TRAFFIC_PINS = [
 	/* the answer: a MAC and two counts a host, and the read's numbers */
 	[ '\\bpush\\(out\\b|\\br\\.(?:st|acct|hosts)\\b', [
 		'push(out, { mac: k, rx: totals[k][0], tx: totals[k][1] });',
-		'v: 1, at: t0, took, every, slow: took * SLOW_FACTOR > (low ? LOW_MS : WINDOW_MS), low, acct: r.acct,',
+		'v: 1, at: t0, took, every, slow: took * SLOW_FACTOR > win, low: win == LOW_MS, acct: r.acct,',
 		'entries: r.st.entries, partial: r.st.partial, offloaded: r.st.offloaded, hw: r.st.hw,',
 		'zeroed: r.st.zeroed, dropped: r.st.dropped, hosts: r.hosts'
 	] ],
@@ -2700,7 +2827,9 @@ test('traffic: the plugin rules catch each breach', () => {
 		'the call builtin': add('call(print, null, null, \'x\');'),
 		'a builtin by name': add('global[\'sys\' + \'tem\'](\'reboot\');'),
 		'code from text': add('loadstring(\'return 1\')();'),
-		'the theme config written': swap('return cursor().get(THEME, \'appearance\', \'power\') == \'low\';', 'let c = cursor(); c.set(THEME, \'appearance\', \'power\', \'low\'); c.commit(THEME);\n\treturn false;'),
+		'the theme config written': swap('if (cursor().get(THEME, \'appearance\', \'power\') == \'low\')', 'let c = cursor(); c.set(THEME, \'appearance\', \'power\', \'low\'); c.commit(THEME);\n\tif (false)'),
+		'another theme option read': swap('\'rates\') == \'2\'', '\'units\') == \'2\''),
+		'a theme option by a name it is handed': add('let w = cursor().get(THEME, \'appearance\', opt);'),
 		'another config read': add('let lan = cursor().get(\'network\', \'lan\', \'ipaddr\');'),
 		'the cursor by reference': add('let mk = cursor;'),
 		'a netlink write': swap('rtnl.const.RTM_GETNEIGH, rtnl.const.NLM_F_DUMP', 'rtnl.const.RTM_DELNEIGH, rtnl.const.NLM_F_DUMP'),
@@ -2718,6 +2847,254 @@ test('traffic: the plugin rules catch each breach', () => {
 	for (const [ name, src ] of Object.entries(MUTANTS)) {
 		assert.notEqual(src, trafficPlugin, name + ': the mutation applies');
 		assert.throws(() => checkTrafficSource(src), assert.AssertionError, name);
+	}
+});
+
+/* ------------------------------------------ luci-app-vantage-tailscale */
+
+const TAILNET_PKG = path.resolve(process.env.VANTAGE_TAILSCALE_PKG || path.join(__dirname, '..', 'luci-app-vantage-tailscale'));
+const tailnetFile = rel => fs.readFileSync(path.join(TAILNET_PKG, rel), 'utf8');
+const TAILNET_GROUP = 'vantage-tile-tailnet';
+const TAILNET_OBJECT = 'vantage.tile.tailnet';
+const tailnetAcl = JSON.parse(tailnetFile('root/usr/share/rpcd/acl.d/vantage-tile-tailnet.json'));
+const tailnetInit = tailnetFile('root/etc/init.d/vantage-tailnet');
+const tailnetMakefile = tailnetFile('Makefile');
+/* the package's files, by path under root/ */
+const tailnetFiles = (function walk(dir, out) {
+	for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+		const p = path.join(dir, e.name);
+		if (e.isDirectory()) walk(p, out); else out.push(path.relative(path.join(TAILNET_PKG, 'root'), p));
+	}
+	return out;
+})(path.join(TAILNET_PKG, 'root'), []).sort();
+const tailnetService = tailnetFile('root/usr/libexec/vantage/tailnet');
+const tailnetModule = tailnetFile('root/usr/share/ucode/vantage/tailnet.uc');
+
+test('tailscale: one group, vantage.tile.tailnet status to read, named as a provider\'s; no other group of Vantage grants it', () => {
+	assert.deepEqual(Object.keys(tailnetAcl), [ TAILNET_GROUP ]);
+	const g = tailnetAcl[TAILNET_GROUP];
+	assert.deepEqual(Object.keys(g).sort(), [ 'description', 'read' ]);
+	assert.deepEqual(g.read, { ubus: { [TAILNET_OBJECT]: [ 'status' ] } });
+	assert.match(g.description, /no login link, no keys/);
+	/* the dashboard asks it as any provider: an object of TILE_OBJ's form, granted by its own group */
+	assert.match(TAILNET_OBJECT, new RegExp(TILE_OBJ_LINE.slice('var TILE_OBJ = /'.length, -2)));
+	assert.equal(TAILNET_GROUP, 'vantage-tile-' + TAILNET_OBJECT.slice('vantage.tile.'.length));
+	for (const [ name, grp ] of Object.entries(acl).concat(Object.entries(apsAcl), Object.entries(trafficAcl))) {
+		assert.notEqual(name, TAILNET_GROUP);
+		for (const kind of [ 'read', 'write' ])
+			for (const k of pairs((grp[kind] || {}).ubus)) assert.ok(!k.startsWith(TAILNET_OBJECT + ' '), `${name}.${kind}: ${k}`);
+	}
+	assert.ok(!grantedCalls().has(TAILNET_OBJECT + ' status'));
+});
+
+/* No account but root publishes the object, and nothing signals ubusd:
+   no rule of ubusd's among the package's files, no user in the init
+   script, no kill of any kind there or in the service and module, and
+   in the removal script one hangup, rpcd's */
+const TAILNET_POSTRM_KILL = '[ "$${1:-}" = upgrade ] || [ "$${PKG_UPGRADE:-}" = 1 ] || killall -HUP rpcd 2>/dev/null';
+function tailnetPostrm(makefile) {
+	const m = /^define Package\/luci-app-vantage-tailscale\/postrm\n([\s\S]*?)\nendef$/m.exec(makefile);
+	assert.ok(m, 'the removal script');
+	return m[1];
+}
+function checkTailnetPackage(p) {
+	assert.deepEqual(p.files.filter(f => /^usr\/share\/acl\.d\//.test(f)), [], 'no rule of ubusd\'s');
+	const init = p.init.split('\n').filter(l => !/^\s*#/.test(l));
+	assert.deepEqual(init.filter(l => /\b(?:user|group|ubusd|kill|killall|pkill|HUP|SIG\w+)\b|procd_add_jail|-[0-9]+\b/.test(l)), [], 'the init script: no user, no signal');
+	const rm = tailnetPostrm(p.makefile).split('\n').filter(l => !/^\s*#/.test(l));
+	assert.deepEqual(rm.filter(l => /\b(?:ubusd|kill|killall|pkill|HUP|SIG\w+)\b/.test(l)).map(l => l.trim()), [ TAILNET_POSTRM_KILL ], 'the removal: rpcd\'s hangup alone');
+	for (const [ what, src ] of [ [ 'service', p.service ], [ 'module', p.module ] ])
+		assert.doesNotMatch(codeOf(src.replace(/^#![^\n]*\n/, ''), 'the Tailscale ' + what), /\b(?:ubusd|kill|signal|setuid|setgid)\b/, 'the ' + what + ': no signal, no account');
+}
+
+test('tailscale: the service runs as root without a rule of ubusd\'s, and nothing of the package signals ubusd', () => {
+	const p = { files: tailnetFiles, init: tailnetInit, makefile: tailnetMakefile, service: tailnetService, module: tailnetModule };
+	checkTailnetPackage(p);
+	assert.deepEqual(tailnetInit.split('\n').filter(l => /\bprocd_set_param\b/.test(l)).map(l => l.trim()).filter(l => /^procd_set_param (?:command|user)\b/.test(l)),
+		[ 'procd_set_param command /usr/libexec/vantage/tailnet' ]);
+	const MUTANTS = {
+		'a ubusd rule back': Object.assign({}, p, { files: p.files.concat('usr/share/acl.d/vantage-tailnet.json').sort() }),
+		'a user of its own': Object.assign({}, p, { init: p.init.replace('\tprocd_set_param command', '\tprocd_set_param user nobody\n\tprocd_set_param command') }),
+		'a hangup to ubusd at start': Object.assign({}, p, { init: p.init.replace('start_service() {\n', 'start_service() {\n\tkillall -HUP ubusd 2>/dev/null\n') }),
+		'a signal to ubusd by number': Object.assign({}, p, { init: p.init.replace('start_service() {\n', 'start_service() {\n\tkill -1 "$(pidof ubusd)"\n') }),
+		'a procd jail (an account and ubus rules of its own)': Object.assign({}, p, { init: p.init.replace('\tprocd_close_instance', '\tprocd_add_jail tailnet ubus\n\tprocd_close_instance') }),
+		'a hangup to ubusd at removal': Object.assign({}, p, { makefile: p.makefile.replace('killall -HUP rpcd 2>/dev/null', 'killall -HUP ubusd 2>/dev/null; killall -HUP rpcd 2>/dev/null') }),
+		'ubusd signalled by number at removal': Object.assign({}, p, { makefile: p.makefile.replace('\nexit 0\nendef', '\nkillall -1 ubusd\nexit 0\nendef') }),
+		'a signal from the service': Object.assign({}, p, { service: p.service.replace('uloop.run();', 'system(\'killall -HUP ubusd\');\nuloop.run();') })
+	};
+	for (const [ name, m ] of Object.entries(MUTANTS)) {
+		assert.notDeepEqual(m, p, name + ': the mutation applies');
+		assert.throws(() => checkTailnetPackage(m), assert.AssertionError, name);
+	}
+});
+
+/* The service's lines that mention these names (comment lines left out):
+   one object published, its one method, which takes nothing; the tile
+   made by the module of one read; its timer */
+const TAILNET_SERVICE_PINS = [
+	[ '\\b(?:publish|connect|ubus)\\b', [
+		'import { connect } from \'ubus\';',
+		'let ubus = connect();',
+		'if (!ubus || !ubus.publish(\'vantage.tile.tailnet\', {'
+	] ],
+	[ '\\b(?:read|tile)\\s*\\(|\\bvantage\\.tailnet\\b', [ 'import { read, tile } from \'vantage.tailnet\';', 'last = tile(read());' ] ],
+	[ '\\b(?:args|req|call)\\b', [ 'call: function(req) {', 'args: { ubus_rpc_session: \'\' }' ] ],
+	[ '\\buloop\\b', [ 'import * as uloop from \'uloop\';', 'uloop.init();', 'ticker = uloop.timer(READ_MS, tick);', 'uloop.run();' ] ],
+	[ '\\blast\\b', [ 'let last = null, at = null, viewed = null, ticker = null;', 'last = tile(read());', 'return last;' ] ]
+];
+function checkTailnetService(src) {
+	assert.ok(src.startsWith('#!/usr/bin/ucode -S\n'), 'strict ucode');
+	const code = codeOf(src.replace(/^#![^\n]*\n/, ''), 'the Tailscale service');
+	assert.deepEqual(linesWith(code, 'import'), [ 'import * as uloop from \'uloop\';', 'import { connect } from \'ubus\';', 'import { read, tile } from \'vantage.tailnet\';' ]);
+	const word = /\b(system|popen|exec|require|loadfile|loadstring|include|render|global|getenv|stdin|sleep|open|readfile|writefile|unlink|rename|mkdir|chmod|symlink|rmdir|cursor|socket|process|subscribe|listener|event|send|defer)\b/.exec(code);
+	assert.equal(word, null, word && `"${word[1]}" is banned in the Tailscale service`);
+	assert.doesNotMatch(code, /(^|[^.\w])call\s*\(/m, 'the call() builtin is banned in the Tailscale service');
+	checkPins(src.replace(/^#![^\n]*\n/, ''), 'the Tailscale service', TAILNET_SERVICE_PINS);
+}
+
+/* The module's: the one socket, tailscaled's; the one request, sent once;
+   every bound; and every line that reads a field of tailscaled's status,
+   each of the fields the tile shows */
+const TAILNET_REQUEST = 'const REQUEST = \'GET /localapi/v0/status HTTP/1.0\\r\\nHost: local-tailscaled.sock\\r\\n\\r\\n\';';
+const TAILNET_FIELDS = [ 'BackendState', 'DNSName', 'ExitNodeOption', 'ExitNodeStatus', 'Health', 'HostName', 'ID', 'Online', 'Peer', 'PrimaryRoutes', 'Relay', 'Self', 'ShareeNode', 'TailscaleIPs' ];
+const TAILNET_MODULE_PINS = [
+	[ '\\bsocket\\b', [
+		'import * as socket from \'socket\';',
+		'return s.setopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, tv) === true && s.setopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, tv) === true;',
+		'let t0 = now_ms(), s = socket.create(socket.AF_UNIX, socket.SOCK_STREAM);',
+		'let e = socket.error(true);'
+	] ],
+	[ '\\bs\\.', [
+		'return s.setopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, tv) === true && s.setopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, tv) === true;',
+		'let fail = (e) => { s.close(); return { error: (left() <= 1) ? \'time\' : e }; };',
+		'if (s.connect(SOCK) !== true) {',
+		'if (s.send(REQUEST) !== length(REQUEST))',
+		'let ms = left(), part = (ms > 0 && wait(s, ms)) ? s.recv(CHUNK) : null;',
+		's.close();'
+	] ],
+	[ '\\b(?:SOCK|REQUEST)\\b', [
+		'const SOCK = \'/var/run/tailscale/tailscaled.sock\';',
+		TAILNET_REQUEST,
+		'if (s.connect(SOCK) !== true) {',
+		'if (s.send(REQUEST) !== length(REQUEST))'
+	] ],
+	[ '\\b(?:BUDGET_MS|MAX_REPLY|MAX_HEAD)\\b', [
+		'const BUDGET_MS = 1500;           // the dashboard waits 2 s for a tile',
+		'const MAX_REPLY = 1048576;        // bytes read: a peer takes 1 to 2 KiB of it',
+		'const MAX_HEAD = 4096;            // bytes of the status line and headers',
+		'let left = () => BUDGET_MS - (now_ms() - t0);',
+		'if (!wait(s, BUDGET_MS))',
+		'if (length(text) > MAX_REPLY)',
+		'if (end < 0 || end > MAX_HEAD)'
+	] ],
+	[ '\\.(?:' + TAILNET_FIELDS.join('|') + ')\\b', [
+		'let d = (type(n.DNSName) == \'string\') ? split(n.DNSName, \'.\')[0] : null;',
+		'return (type(n.HostName) == \'string\' && match(n.HostName, RE_LABEL)) ? n.HostName : null;',
+		'let a = addrs(n.TailscaleIPs), r = filter([ name(n), a[0], a[1] ], (x) => x != null);',
+		'if (st.BackendState !== \'Running\') {',
+		'let s = ((type(st.BackendState) == \'string\') ? STATES[st.BackendState] : null) ?? UNKNOWN;',
+		'let self = (type(st.Self) == \'object\') ? st.Self : {};',
+		'let exit = (type(st.ExitNodeStatus) == \'object\' && type(st.ExitNodeStatus.ID) == \'string\') ? st.ExitNodeStatus : null;',
+		'for (let k, p in (type(st.Peer) == \'object\') ? st.Peer : {}) {',
+		'if (type(p) != \'object\' || p.ShareeNode === true)',
+		'if (exit && p.ID === exit.ID)',
+		'if (p.Online !== true)',
+		'let warnings = (type(st.Health) == \'array\') ? length(st.Health) : 0;',
+		'let relay = (type(self.Relay) == \'string\' && match(self.Relay, RE_REGION)) ? self.Relay : null;',
+		'let served = routes(self.PrimaryRoutes);',
+		'if (exit.Online !== true)',
+		'let out = { ...head, state: (warnings || (exit && exit.Online !== true)) ? \'warn\' : \'ok\', items };',
+		'if (exit && exit.Online !== true)',
+		'else if (self.ExitNodeOption === true)'
+	] ],
+	[ '\\bRE_(?:LABEL|REGION|PREFIX)\\b', [
+		'const RE_LABEL = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;',
+		'const RE_REGION = /^[a-z0-9-]{1,16}$/;',
+		'const RE_PREFIX = /^([0-9A-Fa-f.:]{2,45})\\/([0-9]{1,3})$/;',
+		'if (d && match(d, RE_LABEL))',
+		'return (type(n.HostName) == \'string\' && match(n.HostName, RE_LABEL)) ? n.HostName : null;',
+		'let m = (type(r) == \'string\') ? match(r, RE_PREFIX) : null, b = m ? iptoarr(m[1]) : null, bits = m ? int(m[2]) : 0;',
+		'let relay = (type(self.Relay) == \'string\' && match(self.Relay, RE_REGION)) ? self.Relay : null;'
+	] ]
+];
+/* what the module reads of an object by a capitalised name (tailscaled's fields) or by a computed member, strings blanked */
+function tailnetMembers(code) {
+	const bare = code.replace(/'(?:[^'\\\n]|\\.)*'/g, '\'\'');
+	return {
+		/* the socket module's constants aside */
+		fields: [ ...new Set([ ...bare.matchAll(/(?<!\bsocket)(?:\?\.|\.)([A-Z]\w*)/g) ].map(m => m[1])) ].sort(),
+		computed: [ ...new Set([ ...bare.matchAll(/(?<=[\w)\]])(?:\?\.)?\[([^\[\]]*)\]/g) ].map(m => m[1])) ].sort()
+	};
+}
+function checkTailnetModule(src) {
+	const code = codeOf(src, 'the Tailscale module');
+	assert.match(src, /^'use strict';$/m);
+	assert.deepEqual(linesWith(code, 'import'), [ 'import * as socket from \'socket\';' ]);
+	const word = /\b(system|popen|exec|require|loadfile|loadstring|include|render|global|getenv|stdin|sleep|open|readfile|writefile|unlink|rename|mkdir|chmod|symlink|rmdir|cursor|listen|bind|accept|sendmsg|write|AuthURL)\b/.exec(code);
+	assert.equal(word, null, word && `"${word[1]}" is banned in the Tailscale module`);
+	assert.doesNotMatch(code, /(^|[^.\w])call\s*\(/m, 'the call() builtin is banned in the Tailscale module');
+	for (const name of [ 'SOCK', 'REQUEST', 'BUDGET_MS', 'MAX_REPLY', 'MAX_HEAD' ])
+		assert.equal([ ...code.matchAll(new RegExp('\\b' + name + '\\s*(?:[-+*/%&|^]|<<|>>|\\?\\?)?=(?!=)', 'g')) ].length, 1, name + ' is defined once and never assigned');
+	assert.equal((code.match(/\.send\(/g) || []).length, 1, 'one send');
+	const m = tailnetMembers(code);
+	assert.deepEqual(m.fields, TAILNET_FIELDS, 'the fields of tailscaled\'s status it reads');
+	assert.deepEqual(m.computed, [ '0', '1', '2', '3', '4', 'r?.error', 'st.BackendState' ], 'members it reads by a computed name');
+	checkPins(src, 'the Tailscale module', TAILNET_MODULE_PINS);
+}
+
+test('tailscale: the service publishes its one object and method, which takes nothing, and answers the module\'s tile; the module sends one GET to tailscaled\'s socket, bounded, and reads only the fields the tile shows', () => {
+	checkTailnetService(tailnetService);
+	checkTailnetModule(tailnetModule);
+});
+
+test('tailscale: the service and module rules catch each breach', () => {
+	const at = (src, line) => { assert.ok(src.includes(line), line); return code => src.replace(line, line + '\n\t' + code); };
+	const swap = src => (from, to) => { assert.ok(src.includes(from), from); return src.replace(from, to); };
+	const svcAdd = at(tailnetService, '\t\t\tviewed = now();\n'), svc = swap(tailnetService);
+	const SERVICE = {
+		'a second object': svc('uloop.run();', 'ubus.publish(\'tailnet\', { up: { call: () => 1 } });\nuloop.run();'),
+		'a method that takes something': svc('args: { ubus_rpc_session: \'\' }', 'args: { ubus_rpc_session: \'\', cmd: \'\' }'),
+		'a second method': svc('\t\targs: { ubus_rpc_session: \'\' }\n\t}\n', '\t\targs: { ubus_rpc_session: \'\' }\n\t},\n\tset: { call: function(req) { return {}; } }\n'),
+		'another object\'s name': svc('ubus.publish(\'vantage.tile.tailnet\'', 'ubus.publish(\'vantage.tile.dns\''),
+		'a ubus call': svcAdd('ubus.call(\'system\', \'reboot\', {});'),
+		'a program': svcAdd('system(\'reboot\');'),
+		'the call builtin': svcAdd('call(print, null, null, \'x\');'),
+		'a file': svcAdd('readfile(\'/etc/shadow\');'),
+		'the socket itself': svc('import { connect } from \'ubus\';', 'import { connect } from \'ubus\';\nimport * as socket from \'socket\';'),
+		'the status kept whole': svc('last = tile(read());', 'last = read();'),
+		'its input read': svcAdd('let x = req.args.cmd;'),
+		'an argument handed to the read': svc('last = tile(read());', 'last = tile(read(viewed));'),
+		'no first line': tailnetService.replace(/^#![^\n]*\n/, '')
+	};
+	for (const [ name, src ] of Object.entries(SERVICE)) {
+		assert.notEqual(src, tailnetService, name + ': the mutation applies');
+		assert.throws(() => checkTailnetService(src), assert.AssertionError, name);
+	}
+	const modAdd = at(tailnetModule, '\tlet warnings = (type(st.Health) == \'array\') ? length(st.Health) : 0;\n'), mod = swap(tailnetModule);
+	const MODULE = {
+		'a second request': mod('\tif (s.send(REQUEST) !== length(REQUEST))\n', '\ts.send(\'PATCH /localapi/v0/prefs HTTP/1.0\\r\\n\\r\\n\');\n\tif (s.send(REQUEST) !== length(REQUEST))\n'),
+		'another request': mod(TAILNET_REQUEST, TAILNET_REQUEST.replace('GET /localapi/v0/status', 'POST /localapi/v0/login-interactive')),
+		'the prefs read': mod(TAILNET_REQUEST, TAILNET_REQUEST.replace('/status', '/prefs')),
+		'an Origin': mod(TAILNET_REQUEST, TAILNET_REQUEST.replace('Host: local-tailscaled.sock', 'Host: local-tailscaled.sock\\r\\nOrigin: http://192.0.2.1')),
+		'another socket': mod('const SOCK = \'/var/run/tailscale/tailscaled.sock\';', 'const SOCK = \'/tmp/other.sock\';'),
+		'a socket path assigned': modAdd('SOCK = \'/tmp/other.sock\';'),
+		'no time limit': mod('\tif (!wait(s, BUDGET_MS))\n\t\treturn fail(\'bad\');\n', ''),
+		'a longer one': mod('const BUDGET_MS = 1500;', 'const BUDGET_MS = 30000;'),
+		'an unbounded read': mod('\t\tif (length(text) > MAX_REPLY)\n\t\t\treturn fail(\'big\');\n', ''),
+		'a listener': modAdd('let l = socket.listen(\'/tmp/x.sock\');'),
+		'the login link': modAdd('let link = st.AuthURL;'),
+		'a field by a computed name': modAdd('let link = st[\'Auth\' + \'URL\'];'),
+		'another field': modAdd('let ends = self.Addrs;'),
+		'the health text': mod('let warnings = (type(st.Health) == \'array\') ? length(st.Health) : 0;', 'let warnings = (type(st.Health) == \'array\') ? length(st.Health) : 0, why = st.Health;'),
+		'any host name': mod('return (type(n.HostName) == \'string\' && match(n.HostName, RE_LABEL)) ? n.HostName : null;', 'return n.HostName;'),
+		'a looser label': mod('const RE_LABEL = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;', 'const RE_LABEL = /^.+$/;'),
+		'a file read': modAdd('let x = readfile(\'/etc/tailscale/tailscaled.state\');'),
+		'an import': mod('import * as socket from \'socket\';', 'import * as socket from \'socket\';\nimport { readfile } from \'fs\';'),
+		'a program': modAdd('system(\'tailscale up\');')
+	};
+	for (const [ name, src ] of Object.entries(MODULE)) {
+		assert.notEqual(src, tailnetModule, name + ': the mutation applies');
+		assert.throws(() => checkTailnetModule(src), assert.AssertionError, name);
 	}
 });
 

@@ -15,7 +15,8 @@
                              dump shaped as rtnl's: synthetic.js invents
                              one, wired.js replaces the reply in --wired;
                              no neighbours of a network without a bridge
-                             (neighbours() is the plugin's, for the tests)
+                             but routed.js's in --routed (neighbours() is
+                             the plugin's, for the tests)
      luci.vantage routes     the route lookups' answers, shaped as rtnl's:
                              kernelLookup() makes them from the interface
                              dump the dashboard gets (server.js passes it,
@@ -474,8 +475,8 @@ function wired(fdb) {
    gives them, { 2: IPv4's, 10: IPv6's } (or nothing), as the plugin's
    neighbours(): the hosts on a network without a bridge (#178). `plain`
    says whether a device is no bridge and no interface cfg80211 drives;
-   a VLAN on one by its name (br-lan.20) is left out too. The replay
-   invents none. */
+   a VLAN on one by its name (br-lan.20) is left out too. The replay's
+   are routed.js's (--routed), already in this form. */
 function neighbours(dumps, plain) {
 	const out = [], at = Object.create(null), per = Object.create(null);
 	const netdev = v => typeof v === 'string' && /^[A-Za-z0-9_.-]{1,15}$/.test(v);
