@@ -31,7 +31,9 @@
  * - the plugin (root/usr/share/rpcd/ucode/luci.vantage) registers exactly
  *   the luci.vantage methods the ACL grants, opens config `vantage`, and
  *   only loads and walks config `wireless` (luci.vantage wireless without
- *   netifd's network.wireless object; same reduced reply, no keys) and
+ *   netifd's network.wireless object; same reduced reply, no keys;
+ *   luci.vantage stations, for whether an interface's radio is a
+ *   qcawificfg80211 one) and
  *   the switch_vlan sections of config `network`, reading their device,
  *   vlan, vid and ports only (luci.vantage wired, behind a switch), and
  *   imports nothing but uci, ubus, fs's lsdir and readfile, which it
@@ -44,7 +46,10 @@
  *   without a bridge, #178) and one route lookup a family, IPv4 and
  *   IPv6, of a documentation address (luci.vantage routes), and nl80211 for two read-only dumps: the channel survey of
  *   an interface (luci.vantage survey) and the list of the wireless
- *   interfaces (luci.vantage wireless, #164); no other file access, no other
+ *   interfaces (luci.vantage wireless, #164), and for one read-only
+ *   station request (GET_STATION without a dump) of the interface and
+ *   station asked about (luci.vantage stations, for the qcawificfg80211
+ *   driver, which answers no station dump); no other file access, no other
  *   netlink request, no process execution, and no module, cursor or
  *   connection passed on under another name; altered copies of the
  *   plugin check that these rules catch each breach;
@@ -228,7 +233,9 @@ const READ_UBUS = {
 	'luci-rpc': [ 'getHostHints' ],
 	/* LuCI's own: swconfig dev <switch> show, the switch name quoted */
 	'luci': [ 'getSwconfigPortState' ],
-	'luci.vantage': [ 'routes', 'survey', 'thermal', 'wired', 'wireless' ],
+	/* stations: a qcawificfg80211 radio's station counters, one
+	   GET_STATION a station (its driver answers no station dump) */
+	'luci.vantage': [ 'routes', 'stations', 'survey', 'thermal', 'wired', 'wireless' ],
 	/* the app's executable plugin: a DSA switch chip's own byte counters,
 	   ethtool -S on each of the device's DSA ports (#156; PORTS_* below) */
 	'luci.vantage.ports': [ 'counters' ],
@@ -488,7 +495,7 @@ test('the plugin registers exactly the granted luci.vantage methods, writes conf
 	for (const g of Object.values(acl)) for (const kind of [ 'read', 'write' ])
 		for (const m of ((g[kind] || {}).ubus || {})[PLUGIN_OBJECT] || []) granted.add(m);
 	assert.deepEqual(methods, [ ...granted ].sort());
-	assert.deepEqual(methods, [ 'routes', 'set_alias', 'set_quiet', 'survey', 'thermal', 'wired', 'wireless' ]);
+	assert.deepEqual(methods, [ 'routes', 'set_alias', 'set_quiet', 'stations', 'survey', 'thermal', 'wired', 'wireless' ]);
 	assert.ok(pairs(acl[READ_GROUP].read.ubus).has(PLUGIN_OBJECT + ' wireless'));
 	assert.ok(pairs(acl[READ_GROUP].read.ubus).has(PLUGIN_OBJECT + ' thermal'));
 	assert.ok(pairs(acl[WRITE_GROUP].write.ubus).has(PLUGIN_OBJECT + ' set_alias'));
@@ -527,13 +534,20 @@ function checkPluginSource(src) {
 	const fsCalls = [ ...src.matchAll(/\b(lsdir|readfile|access)\(([^,)]*)/g) ].map(m => m[1] + '(' + m[2]);
 	assert.ok(fsCalls.length >= 6, 'found the fs calls');
 	for (const c of fsCalls) assert.match(c, /^(lsdir\(THERMAL$|readfile\(THERMAL \+ '\/' \+ n \+ '\/(temp|type)'|lsdir\(NET$|readfile\(NET \+ '\/' \+ n \+ '\/brforward'|readfile\(BOARD|access\(NET \+ '\/' \+ dev \+ '\/phy80211'|access\(NET \+ '\/' \+ d \+ '\/(brforward|phy80211)')$/, c);
-	/* each check at its own place: the survey's, of the interface asked about, and the neighbours' two in
-	   plain_dev(), which only neighbours() calls, on a device's name and the name before its first dot */
+	/* each check at its own place: the neighbours' two in plain_dev(), which only neighbours() calls, on a
+	   device's name and the name before its first dot, and the one of cfg80211_dev(), which the survey and
+	   the stations call for the interface asked about before anything else */
 	assert.deepEqual([ ...src.matchAll(/^.*\baccess\b.*$/gm) ].map(m => m[0].trim()), [
 		'import { access, lsdir, readfile } from \'fs\';',
 		"return !access(NET + '/' + d + '/brforward') && !access(NET + '/' + d + '/phy80211');",
-		"if (!netdev(dev) || dev == '.' || dev == '..' || !access(NET + '/' + dev + '/phy80211'))"
-	], `"access" may appear only on its import, in plain_dev() and on the survey's check${REWORD}`);
+		"return netdev(dev) && dev != '.' && dev != '..' && access(NET + '/' + dev + '/phy80211');"
+	], `"access" may appear only on its import, in plain_dev() and in cfg80211_dev()${REWORD}`);
+	assert.deepEqual([ ...src.matchAll(/^.*\bcfg80211_dev\b.*$/gm) ].map(m => m[0].trim()).filter(l => !l.startsWith('//')), [
+		'function cfg80211_dev(dev) {',
+		'if (!cfg80211_dev(dev))',
+		"if (!cfg80211_dev(dev) || type(macs) != 'array')"
+	], `"cfg80211_dev" may appear only on its definition and as the first check of survey() and stations()${REWORD}`);
+	assert.ok(src.includes("\nfunction cfg80211_dev(dev) {\n\treturn netdev(dev) && dev != '.' && dev != '..' && access(NET + '/' + dev + '/phy80211');\n}\n"), 'cfg80211_dev() is its one line, whole');
 	assert.deepEqual([ ...src.matchAll(/^.*\bplain_dev\b.*$/gm) ].map(m => m[0].trim()), [
 		'function plain_dev(d) {',
 		"plain[dev] = plain_dev(dev) && plain_dev(split(dev, '.')[0]);"
@@ -547,8 +561,9 @@ function checkPluginSource(src) {
 	assert.match(src, /\breadfile\(BOARD, BOARD_MAX\)/, 'board.json read with its bound');
 
 	/* uci: four cursors made without arguments, `uci` on CONFIG
-	   ('vantage', set_alias and set_quiet), `wl`, which only loads and
-	   walks WIRELESS ('wireless'), and `nw`, which only loads NETWORK
+	   ('vantage', set_alias and set_quiet), `wl`, which only loads
+	   WIRELESS ('wireless') and walks its qcawifi (whether Wi-Fi DS is
+	   turned off, for stations), wifi-device and wifi-iface sections, and `nw`, which only loads NETWORK
 	   ('network') and walks its switch_vlan sections; every other mention
 	   of these names is one of those calls */
 	assert.deepEqual([ ...src.matchAll(/^.*\bcursor\b.*$/gm) ].map(m => m[0].trim()), [ 'import { cursor } from \'uci\';', 'let wl = cursor();', 'let uci = cursor();', 'let uci = cursor();', 'let nw = cursor();' ],
@@ -559,9 +574,11 @@ function checkPluginSource(src) {
 	assert.ok(calls.length >= 5, 'found the uci calls');
 	for (const m of calls) assert.equal(m[2], 'CONFIG', `"${m[0]}": "uci" may appear only as uci.<method>(CONFIG, ...)${REWORD}`);
 	assert.match(src, /^const WIRELESS = 'wireless';/m);
-	assert.deepEqual([ ...body.matchAll(/\bwl\b(?:\.(\w+)\(([^,)]*))?/g) ].map(m => m[0]), [ 'wl.load(WIRELESS', 'wl.foreach(WIRELESS', 'wl.foreach(WIRELESS' ],
-		`"wl" may appear only as wl.load(WIRELESS) and two wl.foreach(WIRELESS, ...)${REWORD}`);
-	assert.equal([ ...src.matchAll(/\bWIRELESS\b/g) ].length, 4, 'WIRELESS: its definition and the three wl calls');
+	assert.deepEqual([ ...body.matchAll(/\bwl\b(?:\.(\w+)\(([^,)]*))?/g) ].map(m => m[0]), [ 'wl.load(WIRELESS', 'wl.foreach(WIRELESS', 'wl.foreach(WIRELESS', 'wl.foreach(WIRELESS' ],
+		`"wl" may appear only as wl.load(WIRELESS) and three wl.foreach(WIRELESS, ...)${REWORD}`);
+	assert.deepEqual([ ...body.matchAll(/\bwl\.foreach\(WIRELESS, '([^']*)'/g) ].map(m => m[1]), [ 'qcawifi', 'wifi-device', 'wifi-iface' ],
+		'the wireless config walked by section type: qcawifi, wifi-device and wifi-iface only');
+	assert.equal([ ...src.matchAll(/\bWIRELESS\b/g) ].length, 5, 'WIRELESS: its definition and the four wl calls');
 	assert.match(src, /^const NETWORK = 'network';/m);
 	assert.deepEqual([ ...body.matchAll(/\bnw\b(?:\.(\w+)\(([^)]*?)(?:, \(|\)))?/g) ].map(m => m[0]), [ 'nw.load(NETWORK)', 'nw.foreach(NETWORK, \'switch_vlan\', (' ],
 		`"nw" may appear only as nw.load(NETWORK) and nw.foreach(NETWORK, 'switch_vlan', ...)${REWORD}`);
@@ -610,15 +627,24 @@ function checkPluginSource(src) {
 	for (const m of rest.matchAll(/\brtnl\b(?:\.const\.(\w+))?/g))
 		assert.ok(CONSTS.includes(m[1]), `"${m[0]}": "rtnl" may appear only as rtnl.const.${CONSTS.join(', ')}${REWORD}`);
 
-	/* nl80211: two requests, each a read-only dump (a GET with
-	   NLM_F_DUMP, never a SET, NEW, DEL or TRIGGER): the list of the
-	   wireless interfaces, asked without a message (#164: which of them
-	   hostapd made for a network's VLANs), and the channel survey of the
-	   one interface asked about; nothing else */
+	/* nl80211: three requests, each a GET (never a SET, NEW, DEL or
+	   TRIGGER: a DEL_STATION would disconnect the station): two
+	   read-only dumps, the list of the wireless interfaces, asked
+	   without a message (#164: which of them hostapd made for a
+	   network's VLANs), and the channel survey of the one interface
+	   asked about; and the counters of one station of that interface,
+	   without a dump; nothing else */
 	const ifaces = 'let res = nl80211.request(nl80211.const.NL80211_CMD_GET_INTERFACE, nl80211.const.NLM_F_DUMP);';
 	const survey = 'let res = nl80211.request(nl80211.const.NL80211_CMD_GET_SURVEY, nl80211.const.NLM_F_DUMP, { dev });';
-	assert.deepEqual([ ...src.matchAll(/^.*\bnl80211\b.*$/gm) ].map(m => m[0].trim()), [ 'import * as nl80211 from \'nl80211\';', ifaces, survey ],
-		`"nl80211" may appear only on its import, the interface dump and the survey dump${REWORD}`);
+	const station = 'let res = nl80211.request(nl80211.const.NL80211_CMD_GET_STATION, 0, { dev, mac });';
+	assert.deepEqual([ ...src.matchAll(/^.*\bnl80211\b.*$/gm) ].map(m => m[0].trim()), [ 'import * as nl80211 from \'nl80211\';', ifaces, survey, station ],
+		`"nl80211" may appear only on its import, the interface dump, the survey dump and the station request${REWORD}`);
+	/* the station asked about: the MAC norm_mac() made of one in the
+	   list, on the interface checked; neither is given another value */
+	const sta = /^function stations\(dev, macs\) \{\n[\s\S]*?\n\}$/m.exec(src);
+	assert.ok(sta && sta[0].includes(station), 'stations() makes the station request');
+	assert.deepEqual([ ...sta[0].matchAll(/^.*\b(mac|dev)\s*=(?!=).*$/gm) ].map(m => m[0].trim()), [ 'let mac = norm_mac(m);' ],
+		`in stations(), "mac" is only norm_mac's answer and "dev" is never assigned${REWORD}`);
 }
 
 test('the plugin source rules catch writes, other configs and calls, and names passed on', () => {
@@ -659,7 +685,8 @@ test('the plugin source rules catch writes, other configs and calls, and names p
 		'neighbour family reassigned': plugin.replace('\t\tlet dump = rtnl.request(', '\t\tfamily = 0;\n\t\tlet dump = rtnl.request('),
 		'another file of a device checked': plugin.replace("!access(NET + '/' + d + '/brforward')", "!access(NET + '/' + d + '/address')"),
 		'a file of another place checked': plugin.replace("!access(NET + '/' + d + '/brforward')", "!access('/etc/' + d)"),
-		'the survey asks a bridge, not a Wi-Fi interface': plugin.replace("dev == '..' || !access(NET + '/' + dev + '/phy80211'))", "dev == '..' || !access(NET + '/' + dev + '/brforward'))"),
+		'the survey and the stations ask a bridge, not a Wi-Fi interface': plugin.replace("dev != '..' && access(NET + '/' + dev + '/phy80211');", "dev != '..' && access(NET + '/' + dev + '/brforward');"),
+		'the stations asked without the interface\'s check': plugin.replace("if (!cfg80211_dev(dev) || type(macs) != 'array')", "if (type(macs) != 'array')"),
 		'the device check called on another name': plugin.replace("plain_dev(split(dev, '.')[0]);", "plain_dev('../../etc');"),
 		'the device check\'s name changed inside it': plugin.replace("function plain_dev(d) {\n", "function plain_dev(d) {\n\td = '../../etc';\n"),
 		'route write': plugin.replace('rtnl.const.RTM_GETROUTE, 0,', 'rtnl.const.RTM_NEWROUTE, 0,'),
@@ -675,6 +702,11 @@ test('the plugin source rules catch writes, other configs and calls, and names p
 		'survey of another interface': plugin.replace('nl80211.const.NLM_F_DUMP, { dev });', 'nl80211.const.NLM_F_DUMP, { dev: \'phy0-ap0\' });'),
 		'nl80211 by reference': add('let n = nl80211;'),
 		'interface dump made a write': plugin.replace('nl80211.const.NL80211_CMD_GET_INTERFACE, nl80211.const.NLM_F_DUMP);', 'nl80211.const.NL80211_CMD_DEL_INTERFACE, 0);'),
+		'station deleted': plugin.replace('nl80211.const.NL80211_CMD_GET_STATION, 0,', 'nl80211.const.NL80211_CMD_DEL_STATION, 0,'),
+		'station dump': plugin.replace('nl80211.const.NL80211_CMD_GET_STATION, 0, { dev, mac });', 'nl80211.const.NL80211_CMD_GET_STATION, nl80211.const.NLM_F_DUMP, { dev });'),
+		'station of another interface': plugin.replace('nl80211.const.NL80211_CMD_GET_STATION, 0, { dev, mac });', 'nl80211.const.NL80211_CMD_GET_STATION, 0, { dev: \'phy0-ap0\', mac });'),
+		'station MAC not normalised': plugin.replace('let mac = norm_mac(m);', 'let mac = m;'),
+		'station on another interface': plugin.replace('\t\tasked[mac] = true;\n', '\t\tasked[mac] = true;\n\t\tdev = \'phy0-ap0\';\n'),
 		'interface dump with a message': plugin.replace('nl80211.const.NL80211_CMD_GET_INTERFACE, nl80211.const.NLM_F_DUMP);', 'nl80211.const.NL80211_CMD_GET_INTERFACE, nl80211.const.NLM_F_DUMP, { dev: \'phy0-ap0\' });'),
 		'access elsewhere': add('let seen = access(\'/etc/shadow\');'),
 		'access by reference': add('let a = access;')
