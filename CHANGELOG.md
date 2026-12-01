@@ -7,7 +7,7 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
-## 1.3.0 - unreleased
+## 1.3.0 - 2026-12-01
 
 - **New optional package `luci-app-vantage-tailscale`: a Tailscale tile**
   (#188, [@bakaranadnan-a11y](https://github.com/bakaranadnan-a11y);
