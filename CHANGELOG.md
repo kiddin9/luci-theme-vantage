@@ -7,7 +7,7 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
-## 1.2.3 - unreleased
+## 1.2.3 - 2026-12-01
 
 - **Dashboard: the uplink's download on a router with an older switch
   and flow offloading** (#166,
