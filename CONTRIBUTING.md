@@ -190,7 +190,8 @@ your catalogues; there is nothing else to set up.
   idioms (`view.extend`, `baseclass.extend`, `rpc.declare`).
 - The app's JavaScript is ES5 style (`var`, function expressions); the
   theme's uses `const`/`let` and arrow functions. Match the file you edit.
-- No dependencies, CDNs or web fonts.
+- No dependencies, no CDNs, no fonts from another host. The theme's
+  fixed-width font is in its package; text uses the system's fonts.
 - Short comments that explain why.
 
 ## Pull requests

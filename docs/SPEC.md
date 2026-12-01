@@ -20,8 +20,9 @@ port in one click, finding anything by typing — not from their look.
    noise values, placeholder model strings).
 4. Safe by construction: app in v1 writes only its own config, narrow ACLs, template and
    DOM security checks in CI.
-5. Small and offline: no CDNs, no web fonts, no frameworks, works on a
-   128 MB device, first paint under 1 s on the device's own web server.
+5. Small and offline: no CDNs, no fonts from another host, no
+   frameworks, works on a 128 MB device, first paint under 1 s on the
+   device's own web server.
 
 ### Non-goals (v1)
 
@@ -331,8 +332,22 @@ reference only.
   accent, typography-led, softer.
 
 Either way: one accent colour only, status colours distinct from it,
-system font stacks, self-drawn SVG icons, WCAG AA contrast in both modes,
-visible focus, reduced-motion respected.
+the system's fonts for text, self-drawn SVG icons, WCAG AA contrast in
+both modes, visible focus, reduced-motion respected.
+
+Fixed-width text (logs, addresses, counters, code) is set in a font the
+theme carries, because a system's own "monospace" is not always
+fixed-width (#186): JetBrains Mono, SIL Open Font License 1.1, as two
+WOFF2 files the router serves from `luci-static/vantage/fonts/`, 25 kB
+together. `dev/fonts/build.sh` cuts them from the font's release: weights
+400 to 700, a selection of its Latin and Cyrillic (the second file is
+fetched only by a page that shows a character of its range), no layout
+features: no code ligatures, so `->` and `!=` in a log stay two
+characters, and one shape of zero. A character
+the files lack, and every other script, comes from the system's fonts.
+An inline `font-family: monospace` of a view (Diagnostics' output box,
+many an app's log) is set to the same font.
+The dashboard under another theme keeps the system's fixed-width font.
 
 One type scale for the theme and the dashboard: 10.5 / 12 / 13 / 14 /
 16 / 20 / 24 px (`--fs-*`, shared as `--v-fs-*`). Every font size comes
