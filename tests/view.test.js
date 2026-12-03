@@ -209,6 +209,13 @@ test('wired hosts: the path counts those downstream only; filters, search and so
 	assert.deepEqual(hosts.filter(h => self.matches(h)).map(h => h.mac.slice(-2)), [ '03' ]);
 	self.ui.filter = 'lan2';
 	assert.deepEqual(hosts.filter(h => self.matches(h)).map(h => h.mac.slice(-2)), [ '01' ]);
+	/* a named port (config port): its chip goes by the name, and the name finds its hosts */
+	self.portNames = load('vantage.names').portMap([ { '.type': 'port', device: 'lan1', name: 'Upstairs access point' } ]);
+	assert.deepEqual(self.filterDefs().map(d => d.slice(0, 2))[2], [ 'port:lan1', 'Upstairs access point' ]);
+	self.ui.filter = 'upstairs';
+	assert.deepEqual(hosts.filter(h => self.matches(h)).map(h => h.mac.slice(-2)), [ '02', '03' ]);
+	self.portNames = null;
+	self.ui.filter = '';
 
 	assert.equal(self.portRate(hosts[0]).tx, 3000, 'alone on its port: the port\'s traffic is its own');
 	assert.equal(self.portRate(hosts[1]), null, 'a shared port\'s traffic is nobody\'s');
@@ -1389,6 +1396,42 @@ test('no Wi-Fi: the path has the Wired branch too, even beside a network called 
 	/* a port that comes or goes rebuilds the path */
 	hosts.push(host('06', 'lan7'));
 	assert.notEqual(self.heroKey(), key);
+});
+
+test('a named port (config port) shows its name in the path, its device in the tooltip; named as an access point, it looks like a paired one', t => {
+	const self = Object.create(view);
+	const host = (mac, port) => ({ mac: '00:00:5e:00:53:' + mac, name: mac, nameSource: 'mac', port, shared: false, speed: null, gateway: false });
+	const wan = LINE('wan', 'eth1', 10);
+	self.m = { wired: true, networks: [ { name: 'wired', dev: 'br-wired', up: true } ],
+		radios: [], ssids: [], wiredHosts: [ host('01', 'lan5'), host('02', 'lan5'), host('03', 'lan6') ], device: { model: 'Router', uptime: 1 }, uplink: wan, uplinks: [ wan ] };
+	self.st = { uplinkRate: null, devRates: {} };
+	self.el = { path: { childNodes: [], classList: { toggle() {} }, setAttribute() {}, getAttribute() { return null; }, insertBefore(c) { return c; } }, wires: {}, flows: {} };
+	const plain = self.heroKey();
+	self.portNames = load('vantage.names').portMap([
+		{ '.type': 'port', device: 'lan5', name: 'Upstairs access point', icon: 'ap' },
+		{ '.type': 'port', device: 'lan6', name: 'Desk switch' }
+	]);
+	const key = self.heroKey();
+	assert.notEqual(key, plain, 'an icon given or taken away rebuilds the path');
+	self.portNames.lan6 = { name: 'Renamed switch', icon: null };
+	assert.equal(self.heroKey(), key, 'a new name alone repaints in place');
+	self.portNames.lan6 = { name: 'Desk switch', icon: null };
+	const savedL = global.L;
+	global.L = { url: () => '/network' };
+	t.after(() => { if (savedL === undefined) delete global.L; else global.L = savedL; });
+	withDom(() => {
+		const bare = global.E;
+		global.E = (...args) => Object.assign(bare(...args), { getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, setAttribute(k, v) { this.attrs[k] = v; } });
+		self.buildHeroNodes(key);
+		self.updateHero();
+		const [ ap, sw ] = self.hero.radios.filter(b => b.id === ':wired')[0].ssids;
+		assert.deepEqual([ ap.name.textContent, sw.name.textContent ], [ 'Upstairs access point', 'Desk switch · 03' ], 'the name in place of the device');
+		assert.match(ap.el.getAttribute('title'), /^Show the devices on lan5/, 'the device stays in the tooltip');
+		assert.equal(ap.el.getAttribute('class'), 'vt-node vt-node-ssid vt-node-port-ap');
+		assert.equal(sw.el.getAttribute('class'), 'vt-node vt-node-ssid');
+		assert.equal(ap.el.children.filter(c => c.attrs && c.attrs.class === 'vt-node-ico').length, 1, 'an icon where one is named');
+		assert.equal(sw.el.children.filter(c => c.attrs && c.attrs.class === 'vt-node-ico').length, 0);
+	});
 });
 
 test('other lines: the uplink drawer shows the line asked for, its rates and route metric', () => {
@@ -3997,6 +4040,15 @@ test('Ports: no tile with one port; two seen once keep it for the session', () =
 	self.st = {};
 	assert.equal(note(pmodel.build({ devs: { eth0: pEth(), 'br-lan': { devtype: 'bridge', 'link-supported': [] }, 'phy0-ap0': { devtype: 'wlan' } }, ifaces: [] }).ports), false);
 });
+
+test('Ports: a named port (config port) shows its name, with its device in the tooltip', () => withPatchDom(() => {
+	const self = Object.assign(Object.create(dview), { st: { devRates: Object.create(null) }, el: { ports: new PNode('div'), portsSum: new PNode('span') }, shown: [] });
+	self.portNames = load('vantage.names').portMap([ { '.type': 'port', device: 'lan3', name: 'Upstairs access point', icon: 'ap' } ]);
+	const cells = portCells(portsTile({}, self));
+	assert.deepEqual(cells.map(c => c.name), [ 'lan1', 'lan2', 'Upstairs access point', 'lan4', 'wan' ]);
+	assert.equal(cells[2].title.split('\n')[0], 'Upstairs access point · lan3');
+	assert.equal(cells[0].title.split('\n')[0], 'lan1');
+}));
 
 test('Ports: no request of its own: the tile is painted from the device status and the wired hosts the poll already has', () => {
 	const src = fs.readFileSync(path.join(RES, 'view/vantage/overview.js'), 'utf8');

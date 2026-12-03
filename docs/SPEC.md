@@ -473,6 +473,13 @@ text around it so it looks the same size.
   source tag is the only hint. An alias always wins. A named device
   that is not connected is not lost from view: the Clients tile lists it
   under Offline, where its name can be changed or removed too.
+- **Port names**: a `port` section of `/etc/config/vantage` (device,
+  name, icon; set with uci, at most 64, checked as an alias is) names what
+  a port leads to, such as an access point that can't be paired. The name
+  replaces the device's in the network path, the Ports tile (not a swconfig
+  chip's ports) and the wired filter, and finds its hosts in the search;
+  the device stays in the tooltip. The icon `ap` gives the port's box a
+  paired access point's look.
 - **Insight over decoration**: per-client experience score with a reason,
   Wi-Fi generation badges and legacy-client flags, top talkers by live
   throughput, new/recently-gone clients, busiest radio; each insight links
