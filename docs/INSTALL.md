@@ -857,7 +857,10 @@ A tile with the router's Tailscale state, as tailscaled reports it: the
 devices online (this router first, then the others by name, each with
 its tailnet addresses), how many peers are online, Tailscale's health
 warnings, the router's home DERP region, the subnet routes it serves,
-the exit node it uses or whether it is offered as one. Read-only: it has
+the exit node it uses or whether it is offered as one, and the subnets
+other online devices route, each with the device's name
+([#194](https://github.com/anothaDev/luci-theme-vantage/issues/194);
+what they serve, whether or not this router accepts routes). Read-only: it has
 no button and no setting, and changes nothing of Tailscale's
 ([#188](https://github.com/anothaDev/luci-theme-vantage/issues/188)).
 It needs Tailscale running on the router (OpenWrt's `tailscale`
@@ -1336,9 +1339,10 @@ Then reload the page. To remove Vantage entirely, see
   rpcd's own (the plugin `luci.vantage.ports`, which takes nothing from
   the caller). Its only write permission, in a
   separate group (`luci-app-vantage-names`), is the plugin methods
-  `luci.vantage set_alias` and `set_quiet`, which check each name and
-  station on the device and write nothing but `/etc/config/vantage` (at
-  most 512 names and 512 stations set not to warn about their signal). Details
+  `luci.vantage set_alias`, `set_port` and `set_quiet`, which check each
+  name, station and port device on the device and write nothing but
+  `/etc/config/vantage` (at most 512 station names, 64 port names and 512
+  stations set not to warn about their signal). Details
   in the [spec](SPEC.md#6-security-requirements).
 - **The access point add-on.** `luci-app-vantage-aps` is the one Vantage
   package that does more than read, behind its own permission group
