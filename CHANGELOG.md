@@ -7,7 +7,7 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
-## 1.3.1 - unreleased
+## 1.3.1 - 2026-12-04
 
 - **Dashboard: name a port** (#196,
   [@Avinava](https://github.com/Avinava)). A port can carry a name for
