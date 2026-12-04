@@ -45,6 +45,14 @@ packages are listed at
 - **Dashboard: a client that moved between two of the router's Wi-Fi
   networks** no longer shows one wrong traffic rate right after the move
   (the difference between the two connections' counters).
+- **Names: a new name could take the place of another saved one.** On a
+  router whose Vantage settings had been restored from an export that
+  writes out section names (`uci -n export`), a name given after
+  another had been removed could overwrite one that was still saved.
+  Device names and the "Don't warn about its signal" list were affected
+  in every release, and port names would have been. A new entry now
+  gets a section name of its own, such as `config port 'port1'`; saved
+  entries stay as they are.
 
 ## 1.3.0 - 2026-12-01
 
