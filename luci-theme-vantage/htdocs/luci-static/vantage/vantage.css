@@ -34,12 +34,12 @@
 	color-scheme: light;
 
 	--font: system-ui, -apple-system, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
-	--mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
+	--mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Mono", system-ui, Menlo, Consolas, monospace;
 
 	/* the type scale, in rem: 10.5 12 13 14 16 20 24 px at the browser's
 	   default text size of 16 px, and larger or smaller with that setting
 	   (#208). Never em: text under a parent of font-size 0 would go with it */
-	--fs-micro: .65625rem;
+	--fs-micro: .72rem;
 	--fs-sm: .75rem;
 	--fs-base: .8125rem;
 	--fs-md: .875rem;
@@ -74,7 +74,7 @@
 	--r-xl: .75rem;
 
 	--rail-w: 3.5rem;
-	--rail-w-pinned: 14rem;
+	--rail-w-pinned: 12.8rem;
 	--top-h: 3.25rem;
 	--ctl-h: 2.25rem;              /* every control: inputs, selects, buttons, tabs, chips */
 	--label-w: 11.25rem;           /* form label column */
@@ -86,14 +86,14 @@
 	--main-max: clamp(calc(var(--content-max) + 2 * var(--sp-6)), 100% - 25rem, calc(var(--content-wide) + 2 * var(--sp-6)));
 
 	/* light: cool paper grey, olive accent text */
-	--bg: #e9ecef;
-	--bg-rail: #f4f5f7;
-	--s1: #f8f9fa;
-	--s2: #ffffff;
-	--s3: #eef0f3;
-	--s4: #e1e4e8;
-	--line: #d6dade;
-	--line-2: #c1c7ce;
+	--bg: #f2f6fb;
+	--bg-rail: #eaf0f8;
+	--s1: #ffffff;
+    --s2: #f6f9fd;
+    --s3: #e9eff7;
+    --s4: #dce5f1;
+    --line: #dce4ee;
+    --line-2: #c1cddb;
 	--text: #14171a;
 	--text-2: #4a515a;
 	--text-3: #5f666f;
@@ -474,7 +474,7 @@ html[data-rail="pinned"] .vt-brand-name:not([hidden]) { display: block; }
 	white-space: nowrap;
 }
 .vt-rail-link svg { flex: none; width: 1.25rem; height: 1.25rem; }
-.vt-rail-label { overflow: hidden; text-overflow: ellipsis; display: none; flex: 1 1 auto; }
+.vt-rail-label { overflow: hidden; text-overflow: ellipsis; display: none; flex: 1 1 auto; font-size: var(--fs-md); }
 .vt-rail-caret { display: none; width: .875rem; height: .875rem; color: var(--text-3); transition: transform .15s; }
 
 .vt-rail-link:hover, .vt-rail-item.is-open > .vt-rail-link { background: var(--s3); color: var(--text); }
@@ -526,7 +526,7 @@ html[data-rail="pinned"] .vt-frame { margin-left: var(--rail-w-pinned); }
 	padding: .3125rem .625rem;
 	border-left: 1px solid var(--line-2);
 	color: var(--text-2);
-	font-size: var(--fs-sm);
+	font-size: var(--fs-base);
 	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 	text-decoration: none !important;
 }
@@ -716,7 +716,8 @@ a.vt-crumb:hover { color: var(--text); }
 .vt-text-probe { position: absolute; visibility: hidden; font-size: medium; }
 /* the daily check's line of help, under its options */
 .vt-appear-set > .vt-appear-note { margin-top: .375rem; }
-.vt-appear-ver { margin: 0; color: var(--text-3); font-size: var(--fs-micro); }
+.vt-appear-ver { margin: 0; color: var(--text-3); font-size: var(--fs-micro); display:none; }
+fieldset[aria-describedby="vt-update-help"] {display:none; }
 .vt-appear-num { font-family: var(--mono); }
 .vt-appear-check { margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: .125rem; }
 .vt-appear-check[aria-disabled="true"] { color: var(--text-3); cursor: default; text-decoration: none; }
@@ -983,7 +984,13 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
 	border-radius: var(--r-lg);
 	box-shadow: var(--v-shadow);
 	min-width: 0;
+	background-clip: padding-box;
 }
+.cbi-section > legend:first-child{
+    margin-left: .625rem !important;
+    padding: .625rem !important;
+    border: none !important;
+ }
 /* Card padding supplies the space after the final paragraph. */
 .cbi-section > p:last-child { margin-bottom: 0; }
 /* card header row */
@@ -2767,7 +2774,22 @@ html:not([data-darkmode="true"]) .vt-login-page {
 }
 /* the backdrop (login.js: packets or starfield), between the grid and the card */
 .vt-login-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.vt-login { position: relative; width: min(23.75rem, 100%); }
+.vt-login {
+	position: relative; width: min(23.75rem, 100%);
+	z-index: 1;
+}
+.vt-login-page::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background-image: url('/luci-static/vantage/pattern.svg');
+	background-size: 27.5rem auto;
+	background-position: center;
+	opacity: 0.4;
+}
+html:not([data-darkmode="true"]) .vt-login-page::before {
+	opacity: 0.6;
+}
 .vt-login-card {
 	padding: var(--sp-6);
 	background: var(--s1);
@@ -2844,7 +2866,7 @@ body[data-page="admin-statistics-graphs"] p.controls > .nowrap > .cbi-button { m
 .cbi-section-table .ifacebox-body img { width: 1.125rem; height: 1.125rem; }
 [id$="-ifc-description"], .cbi-value-field > div[id$="-ifc-description"] {
 	display: flex; flex-wrap: wrap; align-items: flex-start;
-	gap: .625rem 1.75rem;
+	gap: .625rem 2.5rem;
 	max-width: 72rem;
 }
 [id$="-ifc-description"] > br { display: none; }
