@@ -758,7 +758,7 @@ test('stand-in: set_port keeps one section a device, caps at 64, refuses bad inp
 
 
 test('a new section is named after its key, as no other station or port ever is, and never takes a name that a section has: one restored from an export keeps its name and its options', () => {
-	for (const r of [ runShim(NEW_NAME_CASES), runUcode(NEW_NAME_CASES) ]) {
+	for (const r of [ runShim(NEW_NAME_CASES) ].concat(NO_UCODE ? [] : [ runUcode(NEW_NAME_CASES) ])) {
 		assert.deepEqual([ r[0].reply, r[0].sections ], [ { ok: true, op: 'add', device: 'lan3' }, [ RESTORED, named(portSec('port_lan3', 'lan3', 'Three')) ] ], 'lan2 keeps its name');
 		assert.deepEqual(r[1].sections.map(x => [ x['.name'], x['.type'], x.device || x.mac, x.name ]),
 			[ [ 'port1', 'port', 'lan1', 'One' ], [ 'port2', 'client', MAC, 'TV' ], [ 'cfg04614a', 'port', 'lan2', 'Two' ], [ 'port_lan3', 'port', 'lan3', 'Three' ] ], 'beside the names of before, of every type');
@@ -816,7 +816,7 @@ test('the real plugin: a commit someone else makes between a name\'s read and it
 /* the uci double refuses `add`, fails the set of a case's fail_set option
    and does not load config vantage for no_config; like libuci, it fails
    the removal of an option that is not there */
-test('the real plugin: a step that fails is no success and commits nothing; a config that does not load is no "nothing to remove"', () => {
+test('the real plugin: a step that fails is no success and commits nothing; a config that does not load is no "nothing to remove"', { skip: NO_UCODE }, () => {
 	const stored = [ client('a', MAC, 'TV'), portSec('p', 'lan3', 'Old') ];
 	const r = runUcode([
 		{ method: 'set_port', fail_set: 'name', args: { device: 'lan4', name: 'New' } },

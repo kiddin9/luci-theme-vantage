@@ -1979,6 +1979,34 @@ test('build: apHosts names each access point by its MAC where this device hears 
 	assert.deepEqual({ ...model.build(apDevice({ aps: [ ap(AP1, 'ap-hall', report({})), ap(AP2, 'ap-den', report({ mac: HALL_MAC })) ] })).apHosts }, {});
 });
 
+test('build: an access point\'s port is the one of this device it is heard on; none for one heard nowhere, under another, or through the uplink', () => {
+	const DEN = '02:00:5e:10:00:02';
+	const rep = (mac, wired) => report({ mac, stations: [], wired: (wired || []).map(m => ({ mac: m, port: 'lan4', speed: 1000 })) });
+	const ports = (aps, raw) => model.build(raw({ aps })).accessPoints.map(a => [ a.name, a.port ]);
+	const hall = wired => ap(AP1, 'ap-hall', rep(HALL_MAC, wired)), den = () => ap(AP2, 'ap-den', rep(DEN));
+	/* HALL_MAC is on the router's lan1; ap-den is heard nowhere (as one linked over Wi-Fi is) */
+	assert.deepEqual(ports([ hall(), den() ], c => router(c)), [ [ 'ap-hall', 'lan1' ], [ 'ap-den', null ] ]);
+	/* ap-den plugged into ap-hall: its place is under ap-hall, which has the port */
+	const both = c => router(c, { fdb: router(null).fdb.concat([ { mac: DEN, port: 'lan1', bridge: 'br-lan', seen: 1 } ]) });
+	assert.deepEqual(ports([ hall([ DEN ]), den() ], both), [ [ 'ap-hall', 'lan1' ], [ 'ap-den', null ] ]);
+	/* one that is not reporting has no MAC to be placed by */
+	assert.deepEqual(ports([ ap(AP1, 'ap-hall', null, { state: 'offline', error: 'unreachable' }) ], c => router(c)), [ [ 'ap-hall', null ] ]);
+	/* linked over Wi-Fi: heard on a radio of this device, not on a wire */
+	const air = c => router(c, { fdb: router(null).fdb.concat([ { mac: DEN, port: 'phy0-ap0', bridge: 'br-lan', seen: 1 } ]) });
+	assert.deepEqual(ports([ den() ], air), [ [ 'ap-den', null ] ]);
+	/* every line down: the network the uplink falls back to is no line, and the port stays */
+	const down = c => router(c, { ifaces: router(null).ifaces.map(i => i.interface === 'wan' ? { interface: 'wan', up: false } : i) });
+	assert.deepEqual(ports([ hall() ], down), [ [ 'ap-hall', 'lan1' ] ]);
+	/* an access point whose gateway has no known MAC: any host of that bridge may be upstream, whichever of its ports it is on */
+	assert.deepEqual(ports([ hall() ], c => apDevice(c, { hints: {} })), [ [ 'ap-hall', null ] ]);
+	const two = apDevice(null), twoPorts = { devs: { ...two.devs, 'br-lan': { ...two.devs['br-lan'], 'bridge-members': [ 'lan1', 'lan2', 'phy0-ap0' ] }, lan2: { ...two.devs.lan1 } },
+		fdb: two.fdb.map(h => h.mac === HALL_MAC ? { ...h, port: 'lan2' } : h) };
+	assert.deepEqual(ports([ hall() ], c => apDevice(c, twoPorts)), [ [ 'ap-hall', 'lan2' ] ], 'its gateway is known: on the other port');
+	assert.deepEqual(ports([ hall() ], c => apDevice(c, { ...twoPorts, hints: {} })), [ [ 'ap-hall', null ] ]);
+	/* on an access point, one heard through the uplink port is upstream, not on a port of its own */
+	assert.deepEqual(ports([ hall() ], c => apDevice(c)), [ [ 'ap-hall', null ] ]);
+});
+
 /* a router with wired access points: its bridge hears their stations on
    the access point's port; the one it reports as its station moves */
 const roam = (mac, signal, ifname) => ({ mac, ifname: ifname || 'phy1-ap0', signal, rxRate: 72200, txRate: 144400, rx: 8000, tx: 64000, connected: 30 });
