@@ -131,8 +131,8 @@ function spawnUcodeReply(c, entries) {
 
 /* run cases through the real plugin: [ { status, reply, sections,
    committed } ]; a wired case's bridges hold what its dump has */
-function runUcode(cases) {
-	const r = spawnUcode(cases.map(c => c.method === 'wired' && (Array.isArray(c.fdb) || c.fdb === null) && !c.brforward ? Object.assign({ brforward: brforward(c.fdb) }, c) : c));
+function runUcode(cases, source) {
+	const r = spawnUcode(cases.map(c => c.method === 'wired' && (Array.isArray(c.fdb) || c.fdb === null) && !c.brforward ? Object.assign({ brforward: brforward(c.fdb) }, c) : c), source);
 	assert.equal(r.status, 0, r.stderr);
 	return JSON.parse(r.stdout);
 }
@@ -1074,11 +1074,20 @@ test('ucode plugin: wired dumps again only when the hosts move, or after FDB_DUM
 	const twiceVlan = twice.map(n => n && n.dev === 'lan2' && n.lladdr === '00:00:5e:00:53:01' ? Object.assign({}, n, { vlan: 20 }) : n);
 	const [ , both ] = run([ { method: 'wired', fdb: twice, brforward: brforward(twice) }, { method: 'wired', fdb: twiceVlan, brforward: brforward(twice) } ]);
 	assert.deepEqual(both, shim.wired(twiceVlan), 'dumped again');
-	/* over FDB_PARSE records the tables are only counted: dumped each call */
+	/* over FDB_PARSE records the tables are only counted, so nothing tells whether the hosts moved: the last dump stands
+	   for FDB_DUMP_S as well. A LAN host that makes up a few hundred addresses must not have every call of every open
+	   dashboard dump the table in rpcd (on a DSA switch the dump reads the chip's own table too, under rtnl) */
 	const big = Array.from({ length: 513 }, (_, i) => fdb('02:00:5e:01:' + (i >> 8).toString(16).padStart(2, '0') + ':' + (i & 255).toString(16).padStart(2, '0'), 'lan1'));
 	const bigVlan = big.map((n, i) => i === 0 ? Object.assign({}, n, { vlan: 30 }) : n);
-	const [ , many ] = run([ { method: 'wired', fdb: big, brforward: brforward(big) }, { method: 'wired', fdb: bigVlan, brforward: brforward(big) } ]);
-	assert.deepEqual(many, shim.wired(bigVlan), 'dumped again');
+	const [ many, kept ] = run([ { method: 'wired', fdb: big, brforward: brforward(big) }, { method: 'wired', fdb: 'no dump', brforward: brforward(big) } ]);
+	assert.deepEqual(kept, many, 'within FDB_DUMP_S: the last dump, not another');
+	const [ , late2 ] = run([ { method: 'wired', fdb: big, brforward: brforward(big) }, { method: 'wired', fdb: bigVlan, brforward: brforward(big) } ],
+		src.replace(/^const FDB_DUMP_S = 30;/m, 'const FDB_DUMP_S = 0;'));
+	assert.deepEqual(late2, shim.wired(bigVlan), 'after FDB_DUMP_S: dumped again');
+	/* from crowded to not, and back: each is a dump of its own */
+	const [ , , calm, busy ] = run([ { method: 'wired', fdb: big, brforward: brforward(big) }, { method: 'wired', fdb: 'no dump', brforward: brforward(big) },
+		{ method: 'wired', fdb: FDB, brforward: brforward(FDB) }, { method: 'wired', fdb: bigVlan, brforward: brforward(big) } ]);
+	assert.deepEqual([ calm, busy ], [ first, shim.wired(bigVlan) ]);
 	assert.match(src, /^const FDB_PARSE = 512;/m);
 	/* a failed dump is not kept */
 	const [ , retry ] = run([ { method: 'wired', fdb: null, brforward: brforward(FDB) }, { method: 'wired', fdb: FDB, brforward: brforward(FDB) } ]);
@@ -1339,7 +1348,9 @@ test('ucode plugin: thermal reads the same file system alike', { skip: NO_UCODE 
    path), so it has nothing to drop and never reverts: on a router that
    drops what others staged (the uci double stops a run that does it) */
 test('ucode plugin: same results as the stand-in for every case', { skip: NO_UCODE }, () => {
-	const u = runUcode(ALL), s = runShim(ALL);
+	/* each case a dump of its own: the stand-in keeps no dump between calls (the plugin's, FDB_DUMP_S, is tested above) */
+	const fresh = fs.readFileSync(PLUGIN, 'utf8').replace(/^const FDB_DUMP_S = 30;/m, 'const FDB_DUMP_S = 0;');
+	const u = runUcode(ALL, fresh), s = runShim(ALL);
 	assert.equal(u.length, ALL.length);
 	for (let i = 0; i < ALL.length; i++)
 		assert.deepEqual(norm(u[i]), norm({ status: s[i].status, reply: s[i].reply, sections: s[i].sections, committed: s[i].committed }), `case ${i}: ${JSON.stringify(ALL[i]).slice(0, 160)}`);
