@@ -55,3 +55,19 @@ test('extracted modules: baseclass prototype model, plain .methods maps, zero me
 		assert.doesNotMatch(src, re, `overview.js must not duplicate ${modName}.methods.${k}`);
 	}
 });
+
+/* the split left a constant behind in kit.js (1.3.4): a listener named it, and threw at every call */
+test('extracted modules: none uses a name that only another one declares', () => {
+	const files = [ 'view/vantage/overview.js' ].concat([ 'vantage.kit' ].concat(FEATURE_MODULES).map(n => n.replace('.', '/') + '.js'));
+	const src = new Map(files.map(f => [ f, fs.readFileSync(path.join(RES, f), 'utf8') ]));
+	const all = new Set(files.flatMap(f => [ ...src.get(f).matchAll(/^(?:var|function) (\w+)/gm) ].map(m => m[1])));
+	assert.ok(all.size > 100, `${all.size} names`);
+	for (const [ f, text ] of src) {
+		const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
+		const own = new Set([ ...text.matchAll(/^'require (?:[\w-]+\.)*([\w-]+)(?: as (\w+))?';$/gm) ].map(m => m[2] || m[1]));
+		for (const m of code.matchAll(/\bvar ([^;]+);/g)) for (const n of m[1].matchAll(/(?:^|,)\s*(\w+)/g)) own.add(n[1]);
+		for (const m of code.matchAll(/\bfunction\s*(\w*)\(([^)]*)\)/g)) [ m[1], ...m[2].split(',') ].forEach(n => own.add(n.trim()));
+		const lost = [ ...all ].filter(n => !own.has(n) && new RegExp(`(?<![\\w.$])${n}(?![\\w$]|\\s*:)`).test(code));
+		assert.deepEqual(lost, [], f);
+	}
+});

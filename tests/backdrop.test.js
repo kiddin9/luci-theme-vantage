@@ -282,6 +282,22 @@ test('backdrop pick: read back, junk ignored, a change restyles and is remembere
 	});
 });
 
+test('backdrop pick: one made in another tab is followed, other keys are not', () => {
+	const view = loadView();
+	withStorage({}, (store) => {
+		const heard = {}, styled = [];
+		global.window.addEventListener = (type, fn) => { heard[type] = fn; };
+		const self = Object.create(view);
+		self.initState({});
+		self.backdrop = { style: s => styled.push(s) };
+		store['vantage.backdrop.v1'] = 'stars';
+		heard.storage({ key: 'vantage.cpu' });
+		assert.deepEqual(styled, []);
+		heard.storage({ key: 'vantage.backdrop.v1' });
+		assert.deepEqual(styled, [ 'stars' ]);
+	});
+});
+
 test('packets: a rate that keeps changing while nothing moves never grows the list', () => {
 	const e = env({ count: 30 });
 	const sc = bd.packets(e);

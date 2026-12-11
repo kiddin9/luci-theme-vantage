@@ -7,7 +7,7 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
-## 1.3.4 - unreleased
+## 1.3.4 - 2026-12-11
 
 - **Network path: access points side by side.** Paired access points
   are drawn in a row of their own under the path, side by side, each
@@ -56,6 +56,11 @@ packages are listed at
   [@Avinava](https://github.com/Avinava)). With `ethtool` installed, the
   router no longer runs it for a port without a link: less work at each
   refresh.
+- **Wired clients: less work on a crowded network** (#244,
+  [@Avinava](https://github.com/Avinava)). With more than 512
+  addresses on its bridges, the router read the whole table at every
+  refresh. It now reads it every 30 seconds, so the wired list there
+  can be that old.
 - **Dashboard: less work on every poll and chart paint** (#235, #236,
   [@Avinava](https://github.com/Avinava); #238). The Clients list
   changes only what is new in a row, so text selected there stays
