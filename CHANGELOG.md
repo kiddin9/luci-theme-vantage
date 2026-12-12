@@ -7,7 +7,7 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
-## 1.3.6 - unreleased
+## 1.3.6 - 2026-12-12
 
 - **Radio spectrum on wide channels** (#259,
   [@KonnoYuuki06](https://github.com/KonnoYuuki06)). On 802.11be MLO
@@ -24,6 +24,12 @@ packages are listed at
   dynamic-VLAN interfaces no longer mark the client list incomplete on
   every poll or blank out the Signal card when active radios report
   clients.
+- **Persian (`fa`) translations** (#215,
+  [@m38d1](https://github.com/m38d1)). Adds full Persian catalogues for
+  the theme, dashboard and all three add-ons
+  (`luci-i18n-vantage-fa`, `luci-i18n-vantage-theme-fa`,
+  `luci-i18n-vantage-aps-fa`, `luci-i18n-vantage-traffic-fa`,
+  `luci-i18n-vantage-tailscale-fa`).
 
 ## 1.3.5 - 2026-12-12
 
