@@ -7,7 +7,7 @@ packages are listed at
 <https://github.com/anothaDev/luci-theme-vantage/releases> and in the
 [signed repositories](https://anothadev.github.io/luci-theme-vantage/).
 
-## 1.3.8 - unreleased
+## 1.3.8 - 2026-12-13
 
 - **Wired-only devices with payload-free empty ubus replies** (#271,
   [@ok8688](https://github.com/ok8688)). When OpenWrt's `uhttpd-mod-ubus`
