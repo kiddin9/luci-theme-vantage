@@ -2336,6 +2336,7 @@ return view.extend(Object.assign({
 		   node changes size (observer callbacks run after layout, so the
 		   reads there force nothing), never on a poll that moves nothing */
 		if (window.ResizeObserver) this.wireRo = new ResizeObserver(function() { self.drawWires(); });
+		this.watchPath();
 
 		this.paint();
 
@@ -2539,10 +2540,7 @@ return view.extend(Object.assign({
 		this.motionOn = on;
 		if (this.el && this.el.root) this.el.root.classList.toggle('vt-still', !on);
 		if (this.backdrop) this.backdrop.pause(!on);
-		if (!STEP_DOTS) {
-			var map = this.wireMap || {};
-			Object.keys(map).forEach(function(k) { map[k].anims.forEach(function(a) { if (on) a.play(); else a.pause(); }); });
-		}
+		this.syncDots();
 		/* the dots and the pulses stand where they are: the clock stops */
 		this.kickMotion();
 	},

@@ -1243,6 +1243,80 @@ test('live pill: under the Vantage theme only when not live; under another theme
 	}
 });
 
+/* a dot animating out of sight is still ticked on the page's thread (the browser stops drawing it, not
+   calculating it): the dots stand still while the network path is scrolled out of view */
+test('flow dots: they stand still while the path is out of view, and the motion switch still rules', () => {
+	const saved = { IntersectionObserver: global.IntersectionObserver };
+	const anim = () => ({ state: 'running', play() { this.state = 'running'; }, pause() { this.state = 'paused'; } });
+	const watchers = [];
+	global.IntersectionObserver = class { constructor(cb) { this.cb = cb; watchers.push(this); } observe(el) { this.el = el; } disconnect() {} };
+	try {
+		const self = Object.create(view);
+		const state = () => self.wireMap.a.anims.map(a => a.state);
+		self.motionOn = true;
+		self.el = { path: { id: 'path' }, root: { classList: { toggle() {} } } };
+		self.wireMap = { a: { anims: [ anim(), anim() ], steps: [], speed: 1 } };
+		self.clock = { anims: [], raf: 0, timer: 0, last: 0 };
+		self.watchPath();
+		assert.equal(watchers.length, 1);
+		assert.equal(watchers[0].el, self.el.path, 'it watches the path');
+		watchers[0].cb([ { isIntersecting: false } ]);
+		assert.deepEqual(state(), [ 'paused', 'paused' ], 'scrolled away');
+		watchers[0].cb([ { isIntersecting: true } ]);
+		assert.deepEqual(state(), [ 'running', 'running' ], 'seen again: from where they stood');
+		/* the motion switch (paused page, another window's focus, Low-power router) still rules, in view or not */
+		watchers[0].cb([ { isIntersecting: false } ]);
+		self.setMotion(false);
+		self.setMotion(true);
+		assert.deepEqual(state(), [ 'paused', 'paused' ], 'motion on, still out of view: they stay put');
+		watchers[0].cb([ { isIntersecting: true } ]);
+		self.setMotion(false);
+		assert.deepEqual(state(), [ 'paused', 'paused' ], 'in view, motion off');
+		watchers[0].cb([ { isIntersecting: true } ]);
+		assert.deepEqual(state(), [ 'paused', 'paused' ], 'coming into view does not start what the motion switch stopped');
+		/* the last of several entries for the path is its state */
+		self.setMotion(true);
+		watchers[0].cb([ { isIntersecting: true }, { isIntersecting: false } ]);
+		assert.deepEqual(state(), [ 'paused', 'paused' ]);
+		/* a browser without the observer: the dots as they were */
+		global.IntersectionObserver = undefined;
+		const old = Object.create(view);
+		old.el = { path: {} };
+		old.watchPath();
+		assert.equal(old.pathIo, undefined);
+	} finally {
+		if (saved.IntersectionObserver === undefined) delete global.IntersectionObserver; else global.IntersectionObserver = saved.IntersectionObserver;
+	}
+});
+
+test('flow dots: dots built while the path is out of view start paused', () => {
+	const saved = { E: global.E };
+	const made = [];
+	const anim = () => { const a = { state: 'running', playbackRate: 1, currentTime: 0, cancel() {}, pause() { this.state = 'paused'; }, play() { this.state = 'running'; } }; made.push(a); return a; };
+	global.E = (tag, attrs) => ({ tag, attrs, animate: anim });
+	try {
+		const self = Object.create(view);
+		self.motionOn = true;
+		self.kickMotion = () => {};
+		const wire = () => ({ d: 'M0', len: 160, samples: [ [ 0, 0, 0 ], [ 80, 0, 0 ], [ 160, 0, 0 ] ], dots: [], anims: [], steps: [],
+			fw: { appendChild() {}, animate() {} } });
+		self.pathSeen = false;
+		self.buildDots(wire(), 1);
+		assert.ok(made.length > 1, 'dots made');
+		assert.ok(made.every(a => a.state === 'paused'), 'out of view: paused');
+		made.length = 0;
+		self.pathSeen = true;
+		self.buildDots(wire(), 1);
+		assert.ok(made.length > 1 && made.every(a => a.state === 'running'), 'in view: running');
+		made.length = 0;
+		self.pathSeen = undefined;
+		self.buildDots(wire(), 1);
+		assert.ok(made.every(a => a.state === 'running'), 'before the observer has said: in view');
+	} finally {
+		if (saved.E === undefined) delete global.E; else global.E = saved.E;
+	}
+});
+
 test('paused from LuCI\'s indicator: the pill says so (once, under the Vantage theme) and nothing moves', () => {
 	const saved = { L: global.L, document: global.document, window: global.window };
 	const root = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };

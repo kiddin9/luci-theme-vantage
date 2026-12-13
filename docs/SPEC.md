@@ -1294,7 +1294,10 @@ percent smaller than the text around it so it looks the same size.
   Appearance and off by default, lets it all go on, for a dashboard kept
   in view beside other work; the login page's particles follow it too. A
   hidden tab, reduced motion and Low-power router stop motion as before.
-  Saved like the other picks.
+  The flow dots also stand still while the network path is scrolled out
+  of view, and go on from where they stood when it is seen again: the
+  browser stops drawing a dot out of sight, but keeps ticking it on the
+  page's thread. Saved like the other picks.
   A poll updates only what changed and lays nothing out unless a tile
   changes size. Idle animations (the status circle's ring, the Live beat,
   the flow on busy wires)

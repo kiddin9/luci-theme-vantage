@@ -988,11 +988,31 @@ var METHODS = {
 			a.playbackRate = rate;
 			a.currentTime = dur * i / n;
 			if (STEP_DOTS) { a.pause(); g.steps.push({ a: a, dur: dur, at: dur * i / n }); }
-			else if (this.motionOn === false) a.pause();
+			else if (this.motionOn === false || this.pathSeen === false) a.pause();
 			g.dots.push(dot);
 			g.anims.push(a);
 		}
 		this.kickMotion();
+	},
+
+	/* the dots move while the page's motion is on and the path is in view:
+	   out of sight the browser stops drawing a dot but not ticking it */
+	syncDots: function() {
+		/* stepped dots are paused for good: the clock moves them */
+		if (STEP_DOTS) return;
+		var go = this.motionOn !== false && this.pathSeen !== false, map = this.wireMap || {};
+		Object.keys(map).forEach(function(k) { map[k].anims.forEach(function(a) { if (go) a.play(); else a.pause(); }); });
+	},
+
+	/* is the path in view (as the backdrop asks of its own box)? */
+	watchPath: function() {
+		var self = this;
+		if (typeof IntersectionObserver !== 'function' || !this.el || !this.el.path) return;
+		this.pathIo = new IntersectionObserver(function(es) {
+			self.pathSeen = !!es[es.length - 1].isIntersecting;
+			self.syncDots();
+		});
+		this.pathIo.observe(this.el.path);
 	},
 
 	clearDots: function(g) {
