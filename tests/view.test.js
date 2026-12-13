@@ -7134,3 +7134,65 @@ test('radios: spectrum bar renders when placed and omits the empty track when un
 	assert.match(cards[0].find('vt-spectrum')[0].attrs.title, /5170–5330 MHz/);
 	assert.equal(cards[1].find('vt-spectrum').length, 0, 'unknown spectrum renders no empty bar track');
 }));
+
+test('presence: empty ubus tables serialized as [] normalize to {} on wired-only devices, host hints and idle SSIDs (#265)', async () => {
+	const saved = { L: global.L, document: global.document, now: Date.now };
+	let now = 1.8e12, hintsCalls = 0, hapdCalls = 0;
+	Date.now = () => now;
+	global.document = { hidden: false, documentElement: { getAttribute: () => null } };
+	global.L = { resolveDefault: (p, d) => Promise.resolve(p).then(v => v == null ? d : v, () => d) };
+	const model = load('vantage.model');
+	let wifiAns = () => Promise.resolve([]);
+	const answers = {
+		'system info': () => Promise.resolve({ uptime: 120 }),
+		'network.interface dump': () => Promise.resolve([
+			{ interface: 'lan', up: true, l3_device: 'br-lan', device: 'br-lan', 'ipv4-address': [ { address: '192.0.2.1', mask: 24 } ], route: [] }
+		]),
+		'network.device status': () => Promise.resolve({ 'br-lan': { devtype: 'bridge', 'bridge-members': [ 'eth0' ] }, eth0: { devtype: 'ethernet', carrier: true } }),
+		'luci.vantage wireless': () => wifiAns(),
+		'luci.vantage thermal': () => Promise.resolve([]),
+		'luci.vantage wired': () => Promise.resolve({ hosts: [ { mac: '00:00:5e:00:53:33', port: 'eth0', bridge: 'br-lan', seen: 2 } ] }),
+		'luci-rpc getHostHints': () => { hintsCalls++; return Promise.resolve([]); },
+		'iwinfo assoclist': () => Promise.resolve([]),
+		'hostapd.phy0-ap0 get_clients': () => { hapdCalls++; return Promise.resolve({ freq: 5180, clients: [] }); },
+		'hostapd.phy0-ap0 get_status': () => Promise.resolve({ bssid: '00:00:5e:00:53:aa' })
+	};
+	Object.assign(REPLIES, answers);
+	try {
+		const self = Object.create(view);
+		self.st = {};
+		const raw = await self.fetch();
+		const m = model.build(raw);
+		self.markWired(m, raw);
+		assert.deepEqual([ raw.wifiMissing, raw.clientsPartial, m.wired, m.radios.length ], [ false, false, true, 0 ],
+			'wired-only [] reply stays complete and switches to wired-only layout');
+		assert.deepEqual(self.slowCache.wifi, {}, 'slowCache stores normalized empty object');
+		assert.deepEqual(self.hintsCache, {});
+		assert.equal(hintsCalls, 1);
+
+		/* next poll within hints window does not re-ask empty [] hints */
+		now += 5000;
+		await self.fetch();
+		assert.equal(hintsCalls, 1, 'empty [] hints reply was cached');
+
+		/* idle SSID returning { clients: [] } caches cleanly for 30 s */
+		wifiAns = () => Promise.resolve({ radio0: { up: true, config: { band: '5g' }, interfaces: [ { ifname: 'phy0-ap0', config: { mode: 'ap', ssid: 'Idle' } } ] } });
+		now += 5000;
+		const rIdle1 = await self.fetch();
+		assert.deepEqual(rIdle1.hapd['phy0-ap0'], { freq: 5180, clients: {} });
+		assert.equal(hapdCalls, 1);
+		now += 5000;
+		await self.fetch();
+		assert.equal(hapdCalls, 1, 'empty [] hostapd clients cached without repolling');
+
+		/* non-empty array reply is still rejected as a failed wireless read */
+		wifiAns = () => Promise.resolve([ 7 ]);
+		now += 5000;
+		const rBad = await self.fetch();
+		assert.deepEqual([ rBad.wifi, rBad.wifiMissing, rBad.clientsPartial ], [ null, true, true ]);
+	} finally {
+		global.L = saved.L; Date.now = saved.now;
+		if (saved.document === undefined) delete global.document; else global.document = saved.document;
+		for (const k of Object.keys(answers)) delete REPLIES[k];
+	}
+});

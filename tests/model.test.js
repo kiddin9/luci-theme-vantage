@@ -159,6 +159,29 @@ test('resolveUplink: router prefers wan, DSA offload uses conduit', () => {
 	assert.equal(u.iface, 'wan');
 	assert.equal(u.isWan, true);
 	assert.equal(u.statsDev, 'eth1');
+
+	/* Qualcomm IPQ60xx (#266): conduit eth0 reports rx_bytes=0 while DSA wan counts both directions */
+	const wanIfs = [ ...IFACES, { interface: 'wan', up: true, l3_device: 'wan', device: 'wan',
+		route: [ { target: '0.0.0.0', mask: 0, nexthop: '198.51.100.1' } ] } ];
+	const ipq = model.resolveUplink(wanIfs, {
+		wan: { devtype: 'dsa', 'hw-tc-offload': true, conduit: 'eth0', statistics: { rx_bytes: 9461236898, tx_bytes: 1837831445 } },
+		eth0: { statistics: { rx_bytes: 0, tx_bytes: 1460972661 } }
+	});
+	assert.equal(ipq.statsDev, 'wan', 'blind RX conduit keeps DSA wan counters');
+
+	/* symmetric blind TX conduit also keeps DSA wan counters */
+	const blindTx = model.resolveUplink(wanIfs, {
+		wan: { devtype: 'dsa', 'hw-tc-offload': true, conduit: 'eth0', statistics: { rx_bytes: 50000, tx_bytes: 12000 } },
+		eth0: { statistics: { rx_bytes: 50000, tx_bytes: 0 } }
+	});
+	assert.equal(blindTx.statsDev, 'wan', 'blind TX conduit keeps DSA wan counters');
+
+	/* active conduit counting both directions (e.g. MediaTek MT798x) still substitutes conduit */
+	const mtk = model.resolveUplink(wanIfs, {
+		wan: { devtype: 'dsa', 'hw-tc-offload': true, conduit: 'eth1', statistics: { rx_bytes: 2000, tx_bytes: 1000 } },
+		eth1: { statistics: { rx_bytes: 9000000, tx_bytes: 2000000 } }
+	});
+	assert.equal(mtk.statsDev, 'eth1');
 });
 
 test('resolveUplink: AP default route wins over unmanaged WAN interfaces', () => {

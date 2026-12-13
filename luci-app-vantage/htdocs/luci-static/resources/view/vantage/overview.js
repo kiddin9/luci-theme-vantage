@@ -283,7 +283,9 @@ var callAccess = rpc.declare({ object: 'session', method: 'access', params: [ 's
    login may ask (tileIds), and for nothing else */
 var callAcls = rpc.declare({ object: 'session', method: 'access', expect: { '': {} } });
 
+/* ubus / libubox serializes an empty table ({}) as [] over JSON-RPC (#265). */
 function record(v) { return v && typeof v === 'object' && !Array.isArray(v); }
+function table(v) { return record(v) ? v : (Array.isArray(v) && !v.length ? {} : null); }
 
 var hostapdCalls = {};
 function hostapd(ifname, method) {
@@ -291,7 +293,10 @@ function hostapd(ifname, method) {
 	if (!HOSTAPD_OBJ.test(obj)) return Promise.resolve(null);
 	if (!hostapdCalls[key]) hostapdCalls[key] = rpc.declare({ object: obj, method: method, reject: true });
 	return hostapdCalls[key]().then(function(v) {
-		return record(v) && (method !== 'get_clients' || record(v.clients)) ? v : null;
+		if (!record(v)) return null;
+		if (method !== 'get_clients') return v;
+		var cl = table(v.clients);
+		return cl ? Object.assign({}, v, { clients: cl }) : null;
 	}, function(e) {
 		/* A driver without this method need not be asked every five seconds. */
 		return method === 'get_clients' && WG_ABSENT.test(String(e && e.message)) ? { clients: {} } : null;
@@ -1232,7 +1237,8 @@ return view.extend(Object.assign({
 			   reply without the uptime every answer carries */
 			var info = (r[0] && typeof r[0] === 'object' && !Array.isArray(r[0])) ? r[0] : {};
 			var lost = !(typeof info.uptime === 'number' && isFinite(info.uptime));
-			var wifiDevs = record(r[4]) && Object.keys(r[4]).every(function(k) { return record(r[4][k]); }) ? r[4] : null;
+			var wifiRaw = table(r[4]);
+			var wifiDevs = wifiRaw && Object.keys(wifiRaw).every(function(k) { return record(wifiRaw[k]); }) ? wifiRaw : null;
 			var wiredReply = record(r[7]) ? r[7] : {};
 			var wiredRead = Array.isArray(wiredReply.hosts) && !wiredReply.unavailable;
 			var devsRec = record(r[3]) ? r[3] : null;
@@ -1268,8 +1274,9 @@ return view.extend(Object.assign({
 			var per = [];
 			/* a failed call keeps the last reply, is asked again next poll
 			   and spends none of the extra tries after a new device */
-			if (hintsDue && record(r[5])) {
-				self.hintsCache = r[5];
+			var hintsReply = hintsDue ? table(r[5]) : null;
+			if (hintsReply) {
+				self.hintsCache = hintsReply;
 				self.hintsAt = started;
 				if (self.hintsHot > 0) self.hintsHot--;
 			}
@@ -1416,7 +1423,7 @@ return view.extend(Object.assign({
 				   at the next poll, not shown for LOW_SLOW_MS */
 				if (slow && wifiDevs && Array.isArray(r[6]) && wiredRead) {
 					self.slowAt = started;
-					self.slowCache = { wifi: r[4], thermal: r[6], wired: r[7], hapd: hapd, iwinfo: iwinfo, survey: survey };
+					self.slowCache = { wifi: wifiDevs, thermal: r[6], wired: r[7], hapd: hapd, iwinfo: iwinfo, survey: survey };
 				}
 				/* a station or wired host seen for the first time: its name
 				   may be in the next host hints */

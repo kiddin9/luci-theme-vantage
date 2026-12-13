@@ -40,6 +40,7 @@ function makeFixtures(state, opts) {
 	const nowS = state.baseS + tick * 5;
 	const sibling = opts.scenario === 'sibling';
 	const mlo = opts.scenario === 'mlo';
+	const wiredOnly = opts.scenario === 'wired';
 	const rx = (base, step) => base + tick * step;
 
 	const board = {
@@ -129,7 +130,7 @@ function makeFixtures(state, opts) {
 		devs['br-lan']['bridge-members'] = [ 'eth1', 'lan1', 'lan2', 'phy0-ap0', 'phy1-ap0', 'phy2-ap0' ];
 	}
 
-	const wifi = mlo ? {
+	const wifi = wiredOnly ? [] : mlo ? {
 		radio0: {
 			up: true, config: { band: '2g', channel: '7', htmode: 'EHT20', country: 'US' },
 			interfaces: [ { section: 'wifinet0', ifname: 'phy0-ap0', config: { mode: 'ap', ssid: 'DocMLO', encryption: 'sae', network: [ 'lan' ] } } ]
@@ -230,7 +231,7 @@ function makeFixtures(state, opts) {
 		'02:00:5E:00:00:FE': { name: 'doc-gateway', ipaddrs: [ '192.0.2.1' ] }
 	};
 
-	const aps = [
+	const aps = wiredOnly ? [] : [
 		{
 			id: '0123456789abcdef', name: 'doc-ap-hall', addr: '192.0.2.10', state: 'ok', at: nowS - 2,
 			report: {

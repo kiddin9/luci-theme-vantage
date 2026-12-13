@@ -1615,11 +1615,13 @@ percent smaller than the text around it so it looks the same size.
   which hands the line to `/bin/sh`, so the name rule keeps the line to
   three plain words. A port's counters are the first pair of a fixed
   table of switch drivers' names found once each (`RxBytes`/`TxBytes`
-  of mt7530, `RxGoodByte`/`TxByte` of qca8k, `in_good_octets`/
+  of mt7530, `RxGoodByte`/`TxByte` of qca8k, `rx_good_bytes`/`tx_bytes`
+  of Qualcomm PPE / IPQ60xx, `in_good_octets`/
   `out_octets` of mv88e6xxx, `RxOctets`/`TxOctets` of b53 and bcm_sf2,
   `RxGoodBytes`/`TxGoodBytes` of lantiq_gswip, `IfInOctets`/`IfOutOctets`
-  of rtl8366rb), never the four of the CPU's path the DSA core puts
-  first (`rx_bytes`, ...); none of them is `unknown`, a run that failed
+  of rtl8366rb), after skipping the four software lines Linux's DSA core
+  puts first (`tx_packets`, `tx_bytes`, `rx_packets`, `rx_bytes`); none
+  of them is `unknown`, a run that failed
   `failed`. `test_acl_policy.js` pins the program, its path, its option,
   the name rule and the caps.
 
