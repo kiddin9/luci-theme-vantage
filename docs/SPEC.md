@@ -1303,11 +1303,15 @@ percent smaller than the text around it so it looks the same size.
   the flow on busy wires)
   use transform and opacity only, so the compositor runs them; with
   reduced motion they stop and busy wires show a static dotted line. The
-  ring, the Live beat and the backdrop move on one clock of the
-  dashboard's, 20 frames a second (the backdrop's own rate, up to 30,
-  while it draws), and the theme's refresh dot on its own 15 a second
-  (the dashboard's frames while it runs): left to the compositor, a
-  five-second pulse would have the browser draw sixty frames a second.
+  ring, the Live beat and the flow dots are native animations with
+  stepped timing (CSS `steps()`, one step about every 50 ms, 20 a second):
+  left smooth, a five-second pulse would have the browser draw sixty
+  frames a second, and moved from a script, each step would cost the
+  page's thread a style recalculation. The ring and the beat fade in
+  those steps instead of easing out. The backdrop moves on the
+  dashboard's clock (its own rate, up to 30 a second, while it draws),
+  and the theme's refresh dot on its own 15 a second (the dashboard's
+  frames while it runs).
 - ACL: three groups for the app, and the theme's own, below. `luci-app-vantage` (read): `system info/board`,
   `network.interface dump`, `network.device status`, `iwinfo
   info/assoclist`, `hostapd.* get_status/get_clients`, `luci-rpc

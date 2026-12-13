@@ -1256,7 +1256,7 @@ test('flow dots: they stand still while the path is out of view, and the motion 
 		self.motionOn = true;
 		self.el = { path: { id: 'path' }, root: { classList: { toggle() {} } } };
 		self.wireMap = { a: { anims: [ anim(), anim() ], steps: [], speed: 1 } };
-		self.clock = { anims: [], raf: 0, timer: 0, last: 0 };
+		self.clock = { raf: 0, timer: 0, last: 0 };
 		self.watchPath();
 		assert.equal(watchers.length, 1);
 		assert.equal(watchers[0].el, self.el.path, 'it watches the path');
@@ -1317,14 +1317,68 @@ test('flow dots: dots built while the path is out of view start paused', () => {
 	}
 });
 
+/* a dot is a native animation like the pulses, stepped in the browser: about every 50 ms of wall time at its
+   wire's speed, so it neither draws sixty frames a second nor wants a script to move it */
+test('flow dots: native animations, a step every 50 ms of wall time at any speed, also after the wire changes speed', () => {
+	const wires = load('vantage.wires');
+	const saved = { E: global.E };
+	const made = [];
+	global.E = () => {
+		const a = { playbackRate: 1, currentTime: 0, effect: { easing: null, updateTiming(t) { this.easing = t.easing; } }, cancel() {}, pause() {}, play() {} };
+		return { animate: (kf, o) => { a.effect.easing = o.easing; a.opts = o; made.push(a); return a; } };
+	};
+	/* a dot's wall time between two steps, ms: its trip at the speed it plays, over its steps */
+	const stepMs = (a, len) => wires.trip(len) / a.playbackRate / +/^steps\((\d+), jump-end\)$/.exec(a.effect.easing)[1];
+	try {
+		const self = Object.create(view);
+		self.motionOn = true;
+		self.kickMotion = () => {};
+		const g = { d: 'M0', dotsFor: null, len: 160, samples: [ [ 0, 0, 0 ], [ 80, 0, 0 ], [ 160, 0, 0 ] ], dots: [], anims: [], steps: [], fw: { appendChild() {}, animate() {}, getAttribute() { return null; }, setAttribute() {} } };
+		self.syncFlow(g, true, 1);
+		assert.ok(made.length > 1);
+		for (const a of made) {
+			assert.equal(a.opts.iterations, Infinity);
+			assert.ok(Math.abs(stepMs(a, 160) - 50) < 2, 'speed 1: about 50 ms a step, got ' + stepMs(a, 160));
+		}
+		/* busy: the same dots go faster, with the steps of their new speed */
+		self.syncFlow(g, true, 3);
+		assert.equal(made.length, g.anims.length, 'not rebuilt');
+		for (const a of made) assert.ok(Math.abs(stepMs(a, 160) - 50) < 2, 'speed 3: about 50 ms a step, got ' + stepMs(a, 160));
+		self.syncFlow(g, true, 2);
+		for (const a of made) assert.ok(Math.abs(stepMs(a, 160) - 50) < 2, 'speed 2: about 50 ms a step, got ' + stepMs(a, 160));
+	} finally {
+		if (saved.E === undefined) delete global.E; else global.E = saved.E;
+	}
+});
+
+test('motion clock: nothing to move, no frames asked; the backdrop alone keeps it running', () => {
+	const frames = [], timers = [];
+	const saved = global.window;
+	global.window = { requestAnimationFrame: fn => frames.push(fn), setTimeout: fn => timers.push(fn), dispatchEvent() {} };
+	try {
+		const self = Object.create(view);
+		self.motionOn = true;
+		self.clock = { raf: 0, timer: 0, last: 0 };
+		self.wireMap = {};
+		self.backdrop = { drawing: false, wants() { return this.drawing; }, period() { return 50; }, frame() { return false; }, pause() {} };
+		self.kickMotion();
+		assert.equal(frames.length, 0, 'pulses and dots are the browser\'s: no clock for them');
+		self.backdrop.drawing = true;
+		self.kickMotion();
+		assert.equal(frames.length, 1, 'a drawing backdrop starts it');
+		frames.pop()(100);
+		assert.equal(timers.length, 1, 'and it goes on');
+	} finally { global.window = saved; }
+});
+
 test('paused from LuCI\'s indicator: the pill says so (once, under the Vantage theme) and nothing moves', () => {
 	const saved = { L: global.L, document: global.document, window: global.window };
 	const root = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
-	/* the flow dots are compositor animations, paused and played with the
-	   motion; the pulses (the ring, the beat) stand paused and the clock
-	   (tickMotion) moves them while it runs, and stops when nothing may move */
+	/* the flow dots are native animations, paused and played with the motion;
+	   the pulses (the ring, the beat) are CSS, stilled by .vt-still; the clock
+	   (tickMotion) moves the backdrop while it draws, and stops when nothing
+	   may move */
 	const anim = () => ({ state: 'running', play() { this.state = 'running'; }, pause() { this.state = 'paused'; } });
-	const pulse = () => ({ currentTime: 0, playState: 'paused' });
 	const frames = [], timers = [];
 	global.window = { requestAnimationFrame: fn => frames.push(fn), setTimeout: fn => timers.push(fn), dispatchEvent() {} };
 	const make = media => {
@@ -1336,8 +1390,8 @@ test('paused from LuCI\'s indicator: the pill says so (once, under the Vantage t
 		self.el = { live: { className: '', hidden: false, setAttribute() {} }, liveText: { textContent: '' },
 			root: { classList: { toggle: (c, on) => on ? cls.add(c) : cls.delete(c) } } };
 		self.wireMap = { a: { anims: [ anim(), anim() ], steps: [], speed: 1 } };
-		self.clock = { anims: [ { a: pulse(), dur: 5000, at: 0 } ], raf: 0, timer: 0, last: 0 };
-		self.backdrop = { paused: false, pause(on) { this.paused = on; }, wants() { return false; }, period() { return 50; }, frame() { return false; } };
+		self.clock = { raf: 0, timer: 0, last: 0 };
+		self.backdrop = { paused: false, frames: 0, pause(on) { this.paused = on; }, wants() { return !this.paused; }, period() { return 50; }, frame() { this.frames++; return false; } };
 		self.cls = cls;
 		return self;
 	};
@@ -1353,7 +1407,7 @@ test('paused from LuCI\'s indicator: the pill says so (once, under the Vantage t
 		assert.deepEqual(self.wireMap.a.anims.map(a => a.state), [ 'paused', 'paused' ], 'the flow dots stop where they are');
 		assert.equal(frames.length, 0, 'the clock does not start');
 		self.tickMotion(100);
-		assert.deepEqual([ frames.length, timers.length, self.clock.anims[0].a.currentTime ], [ 0, 0, 0 ], 'a tick moves nothing and asks for no frame');
+		assert.deepEqual([ frames.length, timers.length, self.backdrop.frames ], [ 0, 0, 0 ], 'a tick moves nothing and asks for no frame');
 		assert.equal(self.backdrop.paused, true, 'the backdrop keeps its last frame');
 		POLL.on = true;
 		self.paintLive();
@@ -1365,7 +1419,7 @@ test('paused from LuCI\'s indicator: the pill says so (once, under the Vantage t
 		frames.pop() && assert.fail('a tick asks for its next frame through a timer, not at once');
 		assert.equal(timers.length, 1, 'the next frame waits for the clock');
 		self.tickMotion(150);
-		assert.equal(self.clock.anims[0].a.currentTime, 50, 'the pulse goes on from there, 50 ms a tick');
+		assert.equal(self.backdrop.frames, 2, 'the backdrop goes on from there, a frame a tick');
 		assert.equal(self.backdrop.paused, false);
 		POLL.on = false;
 		self = make('/luci-static/bootstrap');
@@ -2669,21 +2723,6 @@ test('device details: the firmware\'s build date with its age, where system boar
 	/* the page asks nobody about it */
 	const src = fs.readFileSync(path.join(RES, 'view/vantage/overview.js'), 'utf8');
 	assert.doesNotMatch(src.slice(src.indexOf('builtRow: function'), src.indexOf('handleKey: function')), /fetch|XMLHttpRequest|rpc\.|call[A-Z]\w*\(/);
-});
-
-test('motion clock: a cancelled pulse is dropped, not stepped', () => {
-	const live = { playState: 'paused', currentTime: 0 }, gone = { playState: 'idle', currentTime: null };
-	const self = Object.create(view);
-	self.clock = { anims: [ { a: live, dur: 1000, at: 0 }, { a: gone, dur: 1000, at: 0 } ] };
-	self.wireMap = {};
-	const saved = global.window;
-	global.window = { dispatchEvent() {} };
-	try {
-		self.stepMotion(50, 1000);
-		assert.equal(live.currentTime, 50);
-		assert.equal(gone.currentTime, null, 'not written: it stays cancelled');
-		assert.deepEqual(self.clock.anims.map(x => x.a), [ live ]);
-	} finally { global.window = saved; }
 });
 
 /* #132: by live traffic the rows changed places at every poll */
