@@ -964,11 +964,12 @@ percent smaller than the text around it so it looks the same size.
   while every line is down marks no port. A swconfig switch's ports come from the map `luci.vantage
   wired` already returns for the wired hosts (`switches`), each once
   whatever VLANs it is in, with the link LuCI's `getSwconfigPortState`
-  reports; that call is made as before, only for a switch with hosts
-  behind it, so until then such a port's link is shown as not known
-  ("—"). A switch port has no counters here, so no traffic and no
-  errors; the hosts and the line of a switch VLAN are one port's only
-  where the VLAN has one port, or one with a link (a port tagged in
+  reports. The view asks for a switch used by an uplink or with hosts
+  behind it. The initial poll can queue the uplink's read so the next
+  poll can show its reply. Until the switch answers, its port's link
+  is shown as unknown ("—"). A switch port has no counters here, so no
+  traffic or errors. The hosts and line of a switch VLAN are one
+  port's only where the VLAN has one port, or one with a link (a port tagged in
   several such VLANs is each one's: a line on any is marked on it, and
   its hosts are those of each one's device). Limits of what the
   dashboard can read: netifd lists the devices the configuration uses,
@@ -1328,7 +1329,8 @@ percent smaller than the text around it so it looks the same size.
   `/proc/stat`, `uci get` for `vantage`, and LuCI's own `luci
   getSwconfigPortState` (the link state of a swconfig switch's ports: LuCI
   runs `swconfig dev <switch> show`, the switch name quoted; the view asks
-  at most every 30 s, and only for a switch with hosts behind it); no
+  at most every 30 s for a switch used by an uplink or with hosts behind
+  it); no
   `file.exec`.
   `luci-app-vantage-rdns` (read, optional): `network.rrdns lookup`, kept
   apart because its caller chooses the DNS server and port; the view

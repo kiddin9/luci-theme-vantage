@@ -723,6 +723,68 @@ async function runSuite(driver, baseUrl) {
 		} finally { await page.close(); }
 	});
 
+	await run('Multi-WAN: secondary rates follow their wire and the switch port supplies link speed', async () => {
+		const page = await driver.newPage({ viewport: { width: 1440, height: 900 } });
+		try {
+			await page.goto(baseUrl + '/?scenario=multiwan');
+			await waitReady(page);
+			assert.ok(await page.evaluate(() => !!window.__vantageView.swState.switch0),
+				'the initial load requests the switch before the first live poll');
+			await page.evaluate(async () => {
+				for (let i = 0; i < 3; i++) await window.__vantageTriggerPoll();
+			});
+			await waitLayout(page);
+			const desktop = await page.evaluate(() => {
+				const main = document.querySelector('.vt-path > .vt-link-label');
+				const card = document.querySelector('.vt-lines > .vt-node-line');
+				const label = document.querySelector('.vt-lines > .vt-link-label');
+				const box = card.getBoundingClientRect(), middle = (box.top + box.bottom) / 2;
+				const dn = label.querySelector('.vt-link-down'), up = label.querySelector('.vt-link-up');
+				return {
+					aligned: Math.abs(main.getBoundingClientRect().left - label.getBoundingClientRect().left) < 1,
+					straddles: dn.getBoundingClientRect().bottom <= middle && up.getBoundingClientRect().top >= middle,
+					label: label.querySelector('.vt-link-meta').textContent,
+					download: dn.querySelector('b').textContent,
+					upload: up.querySelector('b').textContent
+				};
+			});
+			assert.ok(desktop.aligned && desktop.straddles, 'the label shares the main column and straddles the secondary wire');
+			assert.equal(desktop.label, 'LAN 2 · 1G FD', 'the otherwise unused switch is read and its port supplies the speed');
+			assert.match(desktop.download, /^\d/);
+			assert.match(desktop.upload, /^\d/);
+
+			await page.setViewport(380, 800);
+			await waitLayout(page);
+			const stacked = await page.evaluate(() => {
+				const card = document.querySelector('.vt-lines > .vt-node-line').getBoundingClientRect();
+				const label = document.querySelector('.vt-lines > .vt-link-label').getBoundingClientRect();
+				const path = document.querySelector('.vt-path').getBoundingClientRect();
+				return label.top >= card.bottom && label.right <= path.right + 1;
+			});
+			assert.ok(stacked, 'on a phone the label stays below its card and inside the path');
+
+			await page.evaluate(() => window.__vantageView.setPathForm('compact'));
+			for (const width of [ 960, 380 ]) {
+				await page.setViewport(width, 800);
+				await waitLayout(page);
+				const compact = await page.evaluate(() => {
+					const path = document.querySelector('.vt-path-compact');
+					const card = path.querySelector('.vt-lines > .vt-node-line').getBoundingClientRect();
+					const label = path.querySelector('.vt-lines > .vt-link-label').getBoundingClientRect();
+					const primary = path.querySelector(':scope > .vt-link-label .vt-link-down').getBoundingClientRect();
+					const secondary = path.querySelector('.vt-lines .vt-link-down').getBoundingClientRect();
+					return {
+						stacked: label.top >= card.bottom && label.right <= path.getBoundingClientRect().right + 1,
+						aligned: Math.abs(primary.left - secondary.left) < 1
+					};
+				});
+				assert.ok(compact.stacked && compact.aligned, 'compact at ' + width + ' px stacks both rates on the same left edge');
+			}
+			assert.deepEqual(page.consoleErrors, []);
+			assert.deepEqual(page.pageErrors, []);
+		} finally { await page.close(); }
+	});
+
 	await run('Bootstrap fallback (?theme=bootstrap): renders cleanly without Vantage theme CSS', async () => {
 		const page = await driver.newPage({ viewport: { width: 1280, height: 900 } });
 		try {
