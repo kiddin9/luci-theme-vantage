@@ -243,6 +243,45 @@ everywhere: theme dir `vantage`, media URL `/luci-static/vantage`, uci
   windows past about 1920 px it grows with them, keeping about 200 px
   clear on each side, up to 2400 px, so a 2K or 4K screen at 100 %
   scaling is not mostly margin.
+- **Home screen**: the router opens from a phone's home screen, or as a
+  desktop browser's installed app, in a window of its own. Every page,
+  logged in or not, links one static manifest,
+  `luci-static/vantage/manifest.json`, the same on every router: name
+  and short name "OpenWrt", `start_url` LuCI's root (`/cgi-bin/luci/`),
+  scope the whole origin, `display: standalone`, theme and background
+  colour the dark `--bg` (Graphite is dark first); its URLs are relative,
+  so they stay on the router that served it, and carry no query. Icons:
+  the logo as it is (192 and 512 px, the sizes Chrome asks for), a
+  maskable 512 px one (the tile's colour to the edges, the mark inside
+  the 40 % safe zone) and a 180 px `apple-touch-icon` (iOS takes a PNG
+  there), all drawn from `logo.svg` by `dev/icons/app-icons.js`. The
+  templates add constant meta only: `theme-color`, set by the head
+  script to the mode's `--bg` and by the theme switch after it (a
+  browser's own bars then follow the pick, not only the system's),
+  `mobile-web-app-capable` and `apple-mobile-web-app-capable`,
+  `apple-mobile-web-app-status-bar-style: default` (iOS puts the page
+  below its status bar, so the status bar's text never sits on the
+  wrong mode's bar) and `apple-mobile-web-app-title` "OpenWrt"; on a
+  logged-in page the menu script puts the hostname there, as it does in
+  the title, so the icon iOS offers to add is named after the router. The
+  login page keeps the generic name: its heading is the one place it names
+  the device. In an app window (`display-mode` standalone or fullscreen,
+  or iOS's `navigator.standalone`) there is no back button of the
+  browser's: the top bar gets one, first, while there is a page to go
+  back to; the crumbs and the rail go up and across as in a tab, and
+  links that open a new window (the release link) open the browser.
+  Safe areas: the page asks for `viewport-fit=cover`; the rail and the
+  top bar count `env(safe-area-inset-*)` in their sizes (`--rail-w`,
+  `--top-h`), so a notch on a phone's side or a status bar over the page
+  leaves them clear and what sticks under the bar moves with it; the
+  page keeps clear of a notch on the right, the phone bar of the bottom
+  inset. A browser offers to install only on a secure origin (HTTPS, or
+  the machine's own address); over plain HTTP Chrome at most adds a
+  shortcut that opens a browser tab, while Safari on iOS 26 opens any
+  page added to the home screen as a web app (`docs/INSTALL.md`). There
+  is no service worker: a router's pages are its live state, and a copy
+  kept offline would show a network that is not there; nothing else
+  changes how the pages load.
 
 ### Pages
 
