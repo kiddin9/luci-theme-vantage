@@ -2056,3 +2056,11 @@ html[data-darkmode="true"] .vt-app {
 .vt-app.vt-low .vt-flow-on { opacity: .8; }
 .vt-app.vt-low .vt-flow-3.vt-flow-on { stroke-width: 3; }
 .vt-app.vt-low .vt-flows { display: none; }
+
+/* Forced colours (Windows high contrast): the system drops box-shadow and keeps one border
+   colour, so the border-and-ring focus of these fields shows nothing; an outline stays */
+@media (forced-colors: active) {
+	.vt-app .vt-filter:focus-within, .vt-app .vt-select:focus, .vt-app .vt-rename .vt-rename-input:focus {
+		outline: .125rem solid CanvasText; outline-offset: .125rem;
+	}
+}

@@ -153,6 +153,9 @@ async function launchCdpChromium(bin) {
 				async setViewport(w, h) {
 					await setViewport(w, h, !!opts.hasTouch);
 				},
+				async forcedColors(on) {
+					await cdp.send('Emulation.setEmulatedMedia', { features: [ { name: 'forced-colors', value: on ? 'active' : 'none' } ] });
+				},
 				async evaluate(fn, arg) {
 					const expr = arg === undefined
 						? `(${fn.toString()})()`
@@ -200,6 +203,7 @@ async function launchPlaywrightBrowser(pw, name) {
 				pageErrors,
 				async goto(url) { await page.goto(url, { waitUntil: 'load' }); },
 				async setViewport(w, h) { await page.setViewportSize({ width: Math.round(w), height: Math.round(h) }); },
+				async forcedColors(on) { await page.emulateMedia({ forcedColors: on ? 'active' : 'none' }); },
 				async evaluate(fn, arg) { return arg === undefined ? page.evaluate(fn) : page.evaluate(fn, arg); },
 				async close() { await ctx.close(); }
 			};
@@ -282,6 +286,34 @@ async function runSuite(driver, baseUrl) {
 				return { focused: document.activeElement === tr, visible: tr.matches(':focus-visible'), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) };
 			});
 			assert.deepEqual(ring, { focused: true, visible: true, style: 'solid', width: 2 });
+			assert.deepEqual(page.pageErrors, []);
+		} finally { await page.close(); }
+	});
+
+	/* forced colours drop box-shadow and keep one border colour: a field whose focus is a border and a ring
+	   needs an outline (Chromium emulates it; the other engines' emulation is not relied on) */
+	if (/^chromium/.test(driver.name)) await run('forced colours: a focused filter, form field and LuCI dropdown keep an outline', async () => {
+		const page = await driver.newPage({ viewport: { width: 1440, height: 900 } });
+		try {
+			await page.goto(baseUrl + '/?scenario=router');
+			await waitReady(page);
+			await page.forcedColors(true);
+			const outline = await page.evaluate(() => {
+				const probe = el => { el.focus(); const cs = getComputedStyle(el); return { focused: document.activeElement === el, style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) }; };
+				const filter = document.querySelector('.vt-filter'), input = document.querySelector('.vt-filter-input');
+				const field = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'text' }));
+				const drop = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'cbi-dropdown', tabIndex: 0 }));
+				const r = { matches: matchMedia('(forced-colors: active)').matches };
+				input.focus();
+				const f = getComputedStyle(filter);
+				r.filter = { focused: document.activeElement === input, style: f.outlineStyle, width: parseFloat(f.outlineWidth) };
+				r.field = probe(field);
+				r.dropdown = probe(drop);
+				field.remove(); drop.remove();
+				return r;
+			});
+			const ring = { focused: true, style: 'solid', width: 2 };
+			assert.deepEqual(outline, { matches: true, filter: ring, field: ring, dropdown: ring });
 			assert.deepEqual(page.pageErrors, []);
 		} finally { await page.close(); }
 	});
