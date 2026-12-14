@@ -1010,9 +1010,13 @@ html[data-darkmode="true"] .vt-app {
 
 /* paired access points (wide only): the gateway, link and device give up
    room to the branches; every branch's node column alike, and the nodes
-   at the ends fill what is left, so their rows line up and nothing is cut */
+   at the ends fill what is left, so their rows line up and nothing is cut.
+   They give up no more than their labels need: 12rem keeps an address
+   ("203.0.113.10") on one line beside its icon, 7rem the link's "eth1 · 2.5G FD",
+   14rem the device's "THIS ACCESS POINT" (they were 9.4, 5.6 and 11.5rem: at
+   1280 px the address broke in two and the other two ended in an ellipsis) */
 @container vthero (width > 63.75rem) {
-	.vt-app .vt-path-mesh { grid-template-columns: minmax(9.375rem, .7fr) minmax(5.625rem, .4fr) minmax(11.5rem, .85fr) minmax(0, 3.4fr); --vt-nest: 3rem; }
+	.vt-app .vt-path-mesh { grid-template-columns: minmax(12rem, .7fr) minmax(7rem, .4fr) minmax(14rem, .85fr) minmax(0, 3.4fr); --vt-nest: 3rem; }
 	.vt-app .vt-path-mesh .vt-branches { padding-left: clamp(2.5rem, 5cqi, 7.5rem); }
 	/* an access point's own page, the compact path: gateway, link and
 	   device at the top, so the gateway's wires to the other access

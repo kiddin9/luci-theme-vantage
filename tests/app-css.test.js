@@ -254,6 +254,13 @@ test('forced colours: the fields that show their focus as a border and a ring ke
 	assert.match(block[1], /outline:\s*\.125rem solid CanvasText/);
 });
 
+/* the mesh path's gateway, link and device columns give up room to the branches, but not below what their labels need */
+test('the mesh path\'s left columns keep the minimums their labels need', () => {
+	const m = /@container vthero \(width > 63\.75rem\)\s*\{\s*\.vt-app \.vt-path-mesh \{ grid-template-columns: minmax\(([\d.]+)rem, [\d.]+fr\) minmax\(([\d.]+)rem, [\d.]+fr\) minmax\(([\d.]+)rem, [\d.]+fr\) /.exec(css);
+	assert.ok(m, 'the rule');
+	assert.deepEqual(m.slice(1).map(Number), [ 12, 7, 14 ]);
+});
+
 test('clients: a network\'s heading (#178) is no sticky column header, and spans the cards of the narrow layout', () => {
 	const head = rules.find(r => r.sel === '.vt-app .vt-ctable tr.vt-group th');
 	assert.match(head.body, /position:\s*static/, 'the column headers\' sticky top is theirs');

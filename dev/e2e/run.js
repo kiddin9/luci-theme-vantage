@@ -523,6 +523,28 @@ async function runSuite(driver, baseUrl) {
 		} finally { await page.close(); }
 	});
 
+	/* with paired access points the path's gateway, link and device columns gave up room to the branches: at a
+	   laptop's 1280 px the address broke in two lines and the link's and the device's labels were cut */
+	await run('network path: at 1280 px the gateway address stays on one line and the link and device labels are not cut', async () => {
+		const page = await driver.newPage({ viewport: { width: 1280, height: 900 } });
+		try {
+			await page.goto(baseUrl + '/?scenario=router');
+			await waitReady(page);
+			const r = await page.evaluate(async () => {
+				await window.__vantageTriggerPoll();
+				await window.__vantageTriggerPoll();
+				await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+				const mesh = document.querySelector('.vt-path-mesh');
+				const gw = mesh && mesh.querySelector('.vt-node-gw .vt-node-title');
+				const cut = sel => Array.from(mesh.querySelectorAll(sel)).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim());
+				return { mesh: !!mesh, lines: gw ? Math.round(gw.getBoundingClientRect().height / parseFloat(getComputedStyle(gw).lineHeight)) : 0,
+					link: cut('.vt-link-meta'), kicker: cut('.vt-node-kicker') };
+			});
+			assert.deepEqual(r, { mesh: true, lines: 1, link: [], kicker: [] });
+			assert.deepEqual(page.pageErrors, []);
+		} finally { await page.close(); }
+	});
+
 	await run('large text on phones preserves health values and radio labels', async () => {
 		const page = await driver.newPage({ viewport: { width: 390, height: 844 } });
 		try {
