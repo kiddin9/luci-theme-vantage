@@ -1792,7 +1792,8 @@ html[data-darkmode="true"] .vt-app {
 .vt-app .vt-dgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; }
 .vt-app .vt-dcard { display: flex; flex-direction: column; gap: 1px; padding: .75rem; border-radius: var(--vt-r); background: var(--vt-surface-2); border: 1px solid var(--vt-line); min-width: 0; }
 .vt-app .vt-dcard-label { font-size: var(--vt-fs-micro); font-weight: var(--vt-fw-semibold); text-transform: uppercase; letter-spacing: .08em; color: var(--vt-text-3); }
-.vt-app .vt-dcard-value { font-size: var(--vt-fs-xl); font-weight: var(--vt-fw-bold); letter-spacing: -.01em; white-space: nowrap; }
+/* a value too wide for its half of the grid (a rate at a large Text size on a narrow phone) breaks, not spills */
+.vt-app .vt-dcard-value { font-size: var(--vt-fs-xl); font-weight: var(--vt-fw-bold); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .vt-app .vt-dcard-sub { font-size: var(--vt-fs-micro); line-height: 1.35; color: var(--vt-text-3); min-height: 1rem; }
 .vt-app .vt-dcard .vt-sk { margin-top: auto; padding-top: 1.125rem; }
 .vt-app .vt-dcard .vt-sk-max { top: 1rem; }

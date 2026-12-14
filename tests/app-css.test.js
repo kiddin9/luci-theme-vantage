@@ -237,6 +237,14 @@ test('clients: a focused row has a ring in the focus colour, not only a tint', (
 	assert.doesNotMatch(row.body, /outline:\s*(none|0)\b/);
 });
 
+/* two cards share a phone's drawer: a rate in bold at a large Text size is wider than half of it */
+test('a detail card\'s value breaks when it is too wide, instead of spilling out of the card', () => {
+	const v = rules.find(r => r.sel === '.vt-app .vt-dcard-value');
+	assert.ok(v, 'the rule');
+	assert.match(v.body, /overflow-wrap:\s*anywhere/);
+	assert.doesNotMatch(v.body, /white-space:\s*nowrap/);
+});
+
 test('clients: a network\'s heading (#178) is no sticky column header, and spans the cards of the narrow layout', () => {
 	const head = rules.find(r => r.sel === '.vt-app .vt-ctable tr.vt-group th');
 	assert.match(head.body, /position:\s*static/, 'the column headers\' sticky top is theirs');
