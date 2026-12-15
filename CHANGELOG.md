@@ -9,6 +9,13 @@ packages are listed at
 
 ## Unreleased
 
+- **Hide details for screenshots.** A button beside Customize covers
+  client names, the hostname, MAC and IP addresses, SSIDs, access point
+  names and addresses, WireGuard peers and UPnP hosts with solid blocks
+  as wide as the text, so a screenshot of the dashboard can be shared
+  without them; their tooltips are held back while it is on. The
+  setting is kept in this browser, and the firewall overview honours it.
+  The theme's header and the command palette are not covered.
 - **Why did it restart?** When the kernel kept the end of its log from a
   panic or an oops in pstore (`/sys/fs/pstore`, ramoops on most
   routers), the System tile names the last crash ("Last crash: <date> ·

@@ -798,6 +798,33 @@ percent smaller than the text around it so it looks the same size.
   `tests/view.test.js` holds the two together. The line is outside the
   grid, which is all the layout measures, so showing or closing it moves
   the page as a whole and no tile.
+- **Hide details for screenshots**: a button in the dashboard's head,
+  beside Customize (an eye crossed out, `aria-pressed`), covers what
+  names the network or the people on it, so a screenshot can be shared:
+  client names and aliases, the device's hostname, MAC and IP addresses,
+  SSIDs and BSSIDs, paired access points' names and addresses, WireGuard
+  peers and their endpoints, UPnP hosts, and a provider tile's list rows.
+  Each such text is in an element of its own with the class `vt-sens`;
+  with the setting on, the app's root has `vt-private` and `app.css`
+  draws a solid block where the text was, as wide as the text, so the
+  layout does not move (not a blur: a short name can be read back from
+  one). Its text cannot be selected, and a name field being typed in
+  shows its caret alone. Tooltips that name something (on a `vt-sens`
+  element, or one marked `data-vt-tip="sens"`) are held in
+  `data-vt-title` while it is on and come back when it goes off; a poll
+  that writes one again is caught by a `MutationObserver` before the
+  browser can show it. The setting is kept per browser
+  (`localStorage`, `vantage.private.v1`, off unless turned on) and the
+  firewall overview honours it too (a port forward's target, a rule's
+  source addresses, the host an admin warning names). It reads nothing
+  new and needs no permission. It covers the dashboard only: the
+  theme's header (its hostname) and the command palette's results are
+  not covered, and the button's tooltip says so. Under another theme it
+  works the same. `tests/view.test.js` builds the whole dashboard from
+  the e2e harness's synthetic router, in each of its scenarios and with
+  the compact path, opens every drawer, list and quick filter, and fails
+  where a name, address, MAC or SSID of the fixture is outside a
+  `vt-sens` element or in a tooltip while the setting is on.
 - **Lines to the internet**: every up interface with a default route in
   the main table is a line, the main one first and at most four beside it.
   Lines rank by lowest metric; on a tie the kernel's own answer

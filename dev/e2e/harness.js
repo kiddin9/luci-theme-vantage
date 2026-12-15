@@ -668,4 +668,4 @@ if (require.main === module) {
 	});
 }
 
-module.exports = { createServer, handleUbus };
+module.exports = { createServer, handleUbus, makeFixtures };
