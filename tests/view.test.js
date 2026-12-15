@@ -1944,6 +1944,38 @@ test('device drawer: every temperature sensor has a row, the hottest first; no s
 	assert.match(css, /\.vt-app \.vt-dsec-temps dt \{ overflow-wrap: anywhere; \}/);
 });
 
+/* luci.vantage crash as model.crash makes it */
+const CRASH_LAST = { name: 'dmesg-ramoops-0', at: 1798000000, kind: 'oops', reason: 'Oops: Fatal exception', fn: 'mt7915_mac_tx_free', module: 'mt7915e', when: 1798003600, utc: false };
+const crashOf = (last, sinceBoot) => ({ pstore: true, kept: last ? 1 : 0, last, sinceBoot });
+
+test('device drawer: the last crash kept, its cause and where; a device without pstore says so; nothing without an answer', t => {
+	const all = deviceDrawer(t, { crash: crashOf(CRASH_LAST, true) });
+	assert.deepEqual(all.slice(all.indexOf('Last crash'), all.indexOf('Last crash') + 6),
+		[ 'Last crash', '2026-12-23 05:26', 'Cause', 'Kernel oops · Oops: Fatal exception', 'In', 'mt7915_mac_tx_free [mt7915e]' ]);
+	/* a clock not set: the drawer still has the row; UTC when the offset is not known */
+	const old = deviceDrawer(t, { crash: crashOf(Object.assign({}, CRASH_LAST, { at: 120, when: 120, utc: true, reason: '', fn: '', module: '' }), null) });
+	assert.deepEqual(old.slice(old.indexOf('Last crash'), old.indexOf('Last crash') + 6), [ 'Last crash', '1970-01-01 00:02 UTC', 'Cause', 'Kernel oops', 'In', '—' ]);
+	const none = deviceDrawer(t, { crash: crashOf(null, null) });
+	assert.deepEqual(none.slice(none.indexOf('Last crash'), none.indexOf('Last crash') + 2), [ 'Last crash', 'None' ]);
+	const off = deviceDrawer(t, { crash: { pstore: false, kept: 0, last: null, sinceBoot: null } });
+	assert.deepEqual(off.slice(off.indexOf('Last crash'), off.indexOf('Last crash') + 2), [ 'Last crash', 'Not kept on this device' ]);
+	for (const st of [ { crash: null }, {} ]) assert.ok(!deviceDrawer(t, st).includes('Last crash'));
+});
+
+test('System tile: a hint with the last crash kept; nothing without one', () => {
+	const self = Object.create(view);
+	self.st = { crash: crashOf(CRASH_LAST, false) };
+	assert.deepEqual(self.crashHint(), { text: 'Last crash: 2026-12-23 05:26 · Kernel oops in mt7915_mac_tx_free [mt7915e]', title: 'Oops: Fatal exception' });
+	self.st.crash = crashOf(Object.assign({}, CRASH_LAST, { reason: '', fn: '', module: '', when: 120, utc: true }), null);
+	assert.deepEqual(self.crashHint(), { text: 'Last crash: 1970-01-01 00:02 UTC · Kernel oops', title: '' });
+	for (const c of [ crashOf(null, null), { pstore: false, kept: 0, last: null, sinceBoot: null }, null, undefined ]) {
+		self.st.crash = c;
+		assert.equal(self.crashHint(), null);
+	}
+	const src = dashboardSources();
+	assert.match(src, /var hint = this\.crashHint\(\);/, 'paintSystem shows it');
+});
+
 test('CPU: the last reading stands in for ten minutes while the first is measured', () => {
 	const savedWindow = global.window, savedL = global.L, box = {};
 	global.window = {
@@ -7545,4 +7577,39 @@ test('presence: real LuCI rpc.js frame { result: [0] } normalizes to {} for wire
 		global.L = saved.L; Date.now = saved.now;
 		if (saved.document === undefined) delete global.document; else global.document = saved.document;
 	}
+});
+
+/* last in the file: load() sets the view's menu, which the tests above leave as it is */
+test('crash: asked once, at load, never by the poll; a failed call is no answer', async () => {
+	const saved = { L: global.L, menu: UI.menu, window: global.window, fetch: global.fetch };
+	global.L = { env: { media: '/luci-static/vantage', resource_version: '25.12-1' }, resource: p => '/luci-static/resources/' + p,
+		url: (...a) => '/cgi-bin/luci/' + a.join('/'), resolveDefault: (p, d) => Promise.resolve(p).then(v => v == null ? d : v, () => d) };
+	global.fetch = () => Promise.resolve({ ok: false, text: () => Promise.resolve('') });
+	const store = { getItem: () => null, setItem() {}, removeItem() {} };
+	global.window = { sessionStorage: store, localStorage: store };
+	UI.menu = { load: () => Promise.resolve(null) };
+	const reply = { pstore: true, now: 1798000000, crashes: [ { name: 'dmesg-ramoops-0', at: 1797996400, kind: 'panic', reason: 'Fatal exception', fn: 'mt7915_mac_tx_free', module: 'mt7915e' } ] };
+	let asked = 0;
+	try {
+		REPLIES['system info'] = () => Promise.resolve({ localtime: 1798000000, uptime: 3000 });
+		for (const [ answer, want ] of [ [ () => Promise.resolve(reply), reply ], [ () => Promise.reject(new Error('Access denied')), null ] ]) {
+			REPLIES['luci.vantage crash'] = () => { asked++; return answer(); };
+			const data = await Object.create(view).load();
+			assert.deepEqual(data.crash, want);
+			const self = Object.create(view);
+			self.initState(Object.assign({ board: {}, canWrite: false, canRdns: false, mdns: null }, data));
+			assert.deepEqual(self.st.crash, want && { pstore: true, kept: 1, sinceBoot: true,
+				last: Object.assign({}, reply.crashes[0], { when: 1797996400, utc: false }) });
+		}
+		assert.equal(asked, 2, 'once a page');
+	} finally {
+		global.L = saved.L; UI.menu = saved.menu; global.fetch = saved.fetch;
+		if (saved.window === undefined) delete global.window; else global.window = saved.window;
+		for (const k of Object.keys(REPLIES)) delete REPLIES[k];
+	}
+	const src = fs.readFileSync(path.join(RES, 'view/vantage/overview.js'), 'utf8');
+	assert.equal(src.split('callCrash(').length - 1, 1, 'one call, in load()');
+	assert.ok(/load: function\(\) \{[\s\S]*?L\.resolveDefault\(callCrash\(\), null\)[\s\S]*?\n\t\},/.test(src));
+	/* the health checks see it on every repaint */
+	assert.equal(src.split('insight.health(').length - 1, src.split('crash: st.crash').length - 1);
 });

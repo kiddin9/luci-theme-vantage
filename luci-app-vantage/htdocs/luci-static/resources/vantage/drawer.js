@@ -750,7 +750,7 @@ var METHODS = {
 					kv(_('Kernel'), d.kernel || fmt.DASH),
 					kv(_('Uptime'), d.uptime != null ? fmt.duration(d.uptime) : fmt.DASH),
 					kv(_('Local time'), d.localtime != null ? new Date(d.localtime * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '') : fmt.DASH, true)
-				]) ]),
+				].concat(this.crashRows())) ]),
 				this.deviceNets(),
 				this.section(_('Load'), [ E('dl', { 'class': 'vt-kvs' }, [
 					kv(_('CPU', 'vantage'), cpu ? fmt.N_(cpu.cores.length || 1, '%s over %d core', '%s over %d cores').format(fmt.pct(cpu.pct), cpu.cores.length || 1) : fmt.DASH),
@@ -764,6 +764,19 @@ var METHODS = {
 				})) ], 'vt-dsec-temps') : ''
 			]
 		};
+	},
+
+	/* the last crash the kernel kept (luci.vantage crash): when, what and
+	   where; a device without pstore says so; none without an answer */
+	crashRows: function() {
+		var c = this.st.crash, last = c && c.last;
+		if (!c) return [];
+		if (!last) return [ kv(_('Last crash'), c.pstore ? _('None') : _('Not kept on this device')) ];
+		return [
+			kv(_('Last crash'), insight.crashWhen(last), true),
+			kv(_('Cause'), insight.crashKind(last.kind) + (last.reason ? ' · ' + last.reason : '')),
+			kv(_('In', 'vantage'), last.fn ? last.fn + (last.module ? ' [' + last.module + ']' : '') : fmt.DASH, true)
+		];
 	},
 
 	/* this device's own networks, each with the addresses it has there
