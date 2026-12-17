@@ -981,9 +981,13 @@ percent smaller than the text around it so it looks the same size.
   call and has no tile. LuCI's plugin reads the lease file, runs `nft`
   (and, through a shell, `iptables`) and then reads the host hints, on
   every call and inside rpcd: the view asks with the slow part of the
-  poll, at most every 30 s (maps change when a client asks, and the
-  time left runs on in the browser), and after an answer that took
-  over a second ten times as long, four minutes at most. The call is a
+  poll, normally every 30 s (maps change when a client asks, and the
+  time left runs on in the browser). After a reply that took over a
+  second it waits at least 30 s and ten times the call time, up to
+  four minutes. A quick reply with an error in place of the maps or
+  unreadable rules gets one retry at the next slow poll (#205).
+  Further unreadable replies keep the normal interval until a good
+  read, as does every reply on a low-power router. The call is a
   request of its own, and a poll waits for it 2 s at most, with the
   last answer meanwhile: a slow answer holds up neither the page's
   first paint nor a poll, no second call is made beside one that is
