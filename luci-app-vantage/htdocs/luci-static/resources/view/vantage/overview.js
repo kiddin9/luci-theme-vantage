@@ -3405,7 +3405,7 @@ return view.extend(Object.assign({
 					avatar(c || { icon: 'device', mac: x.addr }, true),
 					E('span', { 'class': 'vt-upnp-main' }, [
 						E('span', { 'class': 'vt-upnp-host vt-sens' }, [ name ]),
-						E('span', { 'class': 'vt-upnp-desc' + (x.descr ? '' : ' vt-mono vt-sens') }, [ x.descr || at ])
+						E('span', { 'class': 'vt-upnp-desc vt-sens' + (x.descr ? '' : ' vt-mono') }, [ x.descr || at ])
 					]),
 					E('span', { 'class': 'vt-upnp-side' }, [
 						E('span', { 'class': 'vt-upnp-port vt-tn' }, [ x.proto + ' ' + x.extport + (x.intport !== x.extport ? ' → ' + x.intport : '') ]),

@@ -818,7 +818,8 @@ percent smaller than the text around it so it looks the same size.
   names the network or the people on it, so a screenshot can be shared:
   client names and aliases, the device's hostname, MAC and IP addresses,
   SSIDs and BSSIDs, paired access points' names and addresses, WireGuard
-  peers and their endpoints, UPnP hosts, and a provider tile's list rows.
+  peers and their endpoints, UPnP hosts and descriptions, the Clients
+  search text and a provider tile's list rows.
   Each such text is in an element of its own with the class `vt-sens`;
   with the setting on, the app's root has `vt-private` and `app.css`
   draws a solid block where the text was, as wide as the text, so the
