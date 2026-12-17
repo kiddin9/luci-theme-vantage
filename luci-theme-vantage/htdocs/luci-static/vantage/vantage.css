@@ -3439,6 +3439,7 @@ html[data-darkmode="true"] body[data-page^="admin-quickstart"]:is([data-quicksta
    each by .25em), and "Update lists…" is a plain button among plain ones */
 #view > .controls { column-gap: var(--sp-3); }
 #view > .controls > * { padding-left: 0; padding-right: 0; }
+#view .controls #disk-space-label + .cbi-progressbar { max-width: none; }
 #view > .controls :is(.btn, .cbi-button).cbi-button-positive:not(.important) { color: var(--text); }
 
 /* LuCI 24.10: a named table section (Traffic Rules, Port Forwards, NAT)
