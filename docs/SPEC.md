@@ -2684,7 +2684,7 @@ measured on few devices so far.
   reads and writes and the dashboard to one call behind the check.
 - `luci-app-vantage-updater` (optional) sits in its own package and
   admin-only permission group (`luci-app-vantage-updater`). Its three
-  zero-argument methods (`status`, `check`, `upgrade`) are served by an
+  methods (`status`, `check`, `upgrade`) are served by an
   executable rpcd plugin (`luci.vantage.updater`): `status` is strictly
   read-only (reading `/lib/apk/db/installed` or `/usr/lib/opkg/status`
   directly and probing the job lock without waiting). `check` and `upgrade` start a
@@ -2694,7 +2694,11 @@ measured on few devices so far.
   (never `--allow-untrusted` or `--force-*`) for already-installed
   packages matching `^luci-(theme|app|i18n)-vantage(-[a-z0-9]+)*$`, with
   zero caller input reaching any command line. An upgrade requires a
-  successful check within the last 30 minutes. It succeeds only if the
+  successful check within the last 30 minutes. Only `upgrade` takes an
+  argument, a confirmation ID generated on the device for that check.
+  Under the job lock the plugin matches the ID and the installed versions,
+  then consumes the ID. The worker rechecks the installed versions and
+  the cached package list before upgrading. It succeeds only if the
   package manager exits successfully and every target reaches at least
   its checked version. If any target advances, even on a partial failure,
   the worker unlinks only regular files under `/tmp/luci-indexcache*` and
