@@ -39,6 +39,7 @@ port in one click, finding anything by typing — not from their look.
 | `luci-app-vantage-aps` (optional) | the access points a router's dashboard shows, over SSH (section "Other access points"): the Network → Access points page, its rpcd ACL and ucode plugin `luci.vantage.pair` (pairing), the collector service (router) and the report command (access point) | `+luci-app-vantage +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop`; Dropbear at run time (server on the access points, `dbclient` on the router), not as a dependency |
 | `luci-app-vantage-traffic` (optional, experimental) | per-device traffic for hosts that share a port of the router, from its connection tracking (section "Per-device traffic"): its rpcd ACL and an executable rpcd plugin, `luci.vantage.traffic`, which rpcd runs as a process of its own | `+luci-app-vantage +rpcd +ucode +ucode-mod-fs +ucode-mod-rtnl +ucode-mod-uci`; `kmod-nf-conntrack` with accounting at run time (a router's default), not as a dependency |
 | `luci-app-vantage-tailscale` (optional) | a read-only provider tile for the local Tailscale service | `+luci-app-vantage +ucode +ucode-mod-socket +ucode-mod-ubus +ucode-mod-uloop` |
+| `luci-app-vantage-updater` (optional) | in-LuCI updater (**System → Vantage Updates**) for already-installed Vantage packages from the router's configured signed `apk`/`opkg` repository: its view, stylesheet, menu entry, admin-only ACL, pure ucode module `vantage.updater`, executable rpcd plugin `luci.vantage.updater` and detached worker `updater-worker` | `+luci-base +rpcd +ucode +ucode-mod-fs` |
 
 The theme is useful alone; the app alone works under any theme but is
 designed for Vantage. With both installed and another theme selected, the
@@ -189,8 +190,16 @@ everywhere: theme dir `vantage`, media URL `/luci-static/vantage`, uci
   carries a small dot, said in its label, and Appearance shows the
   manual check's line ("Version 1.1.0 is available." with the constant
   link). Both go once the running version is that one or a later one,
-  or the option is switched off, which also forgets the last try. There
-  is no update button: updating stays with the package manager.
+  or the option is switched off, which also forgets the last try. Beside
+  the notice, Appearance shows a **Copy upgrade command** button (using
+  `apk` on 25.12 or `opkg` on 24.10, inferred from LuCI's menu and
+  `system board`, listing the installed Vantage packages visible in the
+  menu) and, where LuCI's menu grants it, an **Open updater** link (when
+  `luci-app-vantage-updater` is installed) or a **Software** link to
+  LuCI's own package manager page (`admin/system/package-manager` or
+  `admin/system/opkg`). The theme itself still installs nothing and adds
+  no permission: updating stays with the package manager (or the optional
+  `luci-app-vantage-updater` add-on).
 - **Tabs**: one segmented control for every level: the menu's page tabs
   (depth ≥ 3, at the top of the content column), tabs at page level, in a
   form or modal, and tabs inside a tab. Nesting shows by where a control
@@ -2672,6 +2681,24 @@ measured on few devices so far.
   never an address. Its group (`luci-app-vantage-traffic`) is the only one
   that grants the call; `test_acl_policy.js` holds the plugin to those
   reads and writes and the dashboard to one call behind the check.
+- `luci-app-vantage-updater` (optional) sits in its own package and
+  admin-only permission group (`luci-app-vantage-updater`). Its three
+  zero-argument methods (`status`, `check`, `upgrade`) are served by an
+  executable rpcd plugin (`luci.vantage.updater`): `status` is strictly
+  read-only (reading `/lib/apk/db/installed` or `/usr/lib/opkg/status`
+  directly and probing the job lock without waiting). `check` and `upgrade` start a
+  detached worker (`/usr/libexec/vantage/updater-worker`) under an
+  exclusive lock in `/var/run/vantage-updater` (`0700`, files `0600`,
+  root-only). The worker only invokes `/usr/bin/apk` or `/bin/opkg`
+  (never `--allow-untrusted` or `--force-*`) for already-installed
+  packages matching `^luci-(theme|app|i18n)-vantage(-[a-z0-9]+)*$`, with
+  zero caller input reaching any command line. An upgrade requires a
+  successful check within the last 30 minutes. It succeeds only if the
+  package manager exits successfully and every target reaches at least
+  its checked version. If any target advances, even on a partial failure,
+  the worker unlinks only regular files under `/tmp/luci-indexcache*` and
+  `/tmp/luci-modulecache` (never following symlinks). `test_acl_policy.js`
+  pins its ACL, menu, view, module, plugin, worker and `postrm`.
 - Built-package verification (`security-tests/verify_built_apk.js`, run by
   `dev/build/sdk-build.sh` before anything reaches `dist/`) and a
   reproducible release manifest (`dist/<release>/BUILDINFO`: commit, SDK
