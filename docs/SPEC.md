@@ -528,12 +528,18 @@ percent smaller than the text around it so it looks the same size.
   characters at most): `tkip`, `tkip+aes` or `tkip+ccmp` makes an
   otherwise normal protocol weak, and networks are grouped by name,
   protocol label and rating. The
-  Clients tile lists Wi-Fi stations or wired hosts, switched in its head
-  where a device has both, and folds its quick filters (bands, active,
-  weak signal, new; per port for wired hosts) into a menu at the end of
-  the search box, the one in force shown as a tag in the box. Both lists
-  are in name order until a column's header is clicked; that pick is
-  kept per browser (`localStorage`), each list its own (#132: in order
+  Clients tile opens on Wi-Fi when available. Where the device has both
+  kinds, All lists stations and wired hosts together (#287). Link sorts
+  the displayed downlink rates and port speeds in the same units. Seen
+  sorts the time connected for stations and the time since a wired
+  host was last heard. In All, the whole words `wifi`, `wi-fi` and
+  `wired` filter by connection type, even in a search with other words.
+  A name such as `wifi-bridge` stays searchable as a name.
+  The Wi-Fi and Wired tabs keep their own quick
+  filters (bands, active, weak signal, new or per port) in a menu at
+  the end of the search box. The active filter appears as a tag.
+  Each list starts in name order until a column header is clicked.
+  The browser keeps that choice for each list in `localStorage` (#132: in order
   of live traffic the rows changed places at every poll). The cards of
   the narrow layout have no header and keep that order. Sorted by its
   Network column, a list that holds clients of two networks or more is
