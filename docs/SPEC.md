@@ -194,7 +194,9 @@ everywhere: theme dir `vantage`, media URL `/luci-static/vantage`, uci
   the notice, Appearance shows a **Copy upgrade command** button (using
   `apk` on 25.12 or `opkg` on 24.10, inferred from LuCI's menu and
   `system board`, listing the installed Vantage packages visible in the
-  menu) and, where LuCI's menu grants it, an **Open updater** link (when
+  menu). For apk it checks each package is installed and replaces only
+  file-install hash pins. Where LuCI's menu grants it, the notice also
+  shows an **Open updater** link (when
   `luci-app-vantage-updater` is installed) or a **Software** link to
   LuCI's own package manager page (`admin/system/package-manager` or
   `admin/system/opkg`). The theme itself still installs nothing and adds

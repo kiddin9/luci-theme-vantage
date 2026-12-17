@@ -981,9 +981,12 @@ opkg install luci-app-vantage-updater   # OpenWrt 24.10
 
 Then log out of LuCI and back in. When **Check for updates** under
 Appearance sees a newer release, its notice also offers an **Open
-updater** link directly to this page. (Without this add-on installed, the
-notice offers a link to **System → Software** and a **Copy upgrade
-command** button.)
+updater** link directly to this page. Without this add-on it links to
+**System → Software** where available. **Copy upgrade command** includes
+the theme and the Vantage packages visible in the menu. On 25.12 the
+command checks that each one is installed. It replaces file-install hash
+pins with repository package names and uses a named upgrade for the rest.
+Configure the signed repository before running the command.
 
 How it works:
 

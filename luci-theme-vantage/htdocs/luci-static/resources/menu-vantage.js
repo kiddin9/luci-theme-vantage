@@ -2328,7 +2328,12 @@ return baseclass.extend({
 		if (this.hasDashboard()) pkgs.push('luci-app-vantage');
 		if (this.hasMenuPage('network', 'vantage_aps')) pkgs.push('luci-app-vantage-aps');
 		if (this.hasMenuPage('system', 'vantage_updater')) pkgs.push('luci-app-vantage-updater');
-		return (this.pkgManager() === 'opkg' ? 'opkg update && opkg upgrade ' : 'apk update && apk upgrade ') + pkgs.join(' ');
+		if (this.pkgManager() === 'opkg') return 'opkg update && opkg upgrade ' + pkgs.join(' ');
+		/* Only file installs need their hash replaced. Respect version constraints
+		   and stop if a menu entry outlived its package. */
+		return 'apk update && (for p in ' + pkgs.join(' ') +
+			'; do apk info -e "$p" >/dev/null || exit 1; if grep -q "^$p><" /etc/apk/world; ' +
+			'then apk add --upgrade -- "$p"; else apk upgrade -- "$p"; fi || exit 1; done)';
 	},
 
 	copyCommand(text, btn) {
