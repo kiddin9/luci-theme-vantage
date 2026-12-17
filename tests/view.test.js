@@ -2258,7 +2258,7 @@ test('a qcawificfg80211 station the driver answers for without its byte counters
 /* #166 at the full poll (no fast lane here): two lines, each on a device that carries a LAN's VLAN too */
 test('a line with VLANs to take off: the poll\'s rate, each line\'s history and its details leave them out', () => {
 	const saved = global.window, savedL = global.L;
-	global.L = { env: {} };
+	global.L = { env: {}, url: (...p) => '/cgi-bin/luci/' + p.join('/') };
 	global.window = { sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { getItem: () => null, setItem() {} } };
 	const net = (name, dev) => ({ interface: name, up: true, proto: 'static', device: dev, l3_device: dev, route: [] });
 	const wan = { interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', l3_device: 'eth1', metric: 10, route: [ { target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' } ] };
@@ -2269,7 +2269,8 @@ test('a line with VLANs to take off: the poll\'s rate, each line\'s history and 
 	const raw = t => ({ at: t, info: { localtime: t / 1000 }, stat: '', ifaces: [ wan, wanb, net('lan', 'eth1.3'), net('lanb', 'eth2.3') ], wifi: null, hints: {}, thermal: [], fdb: [],
 		assoc: {}, hapd: {}, hapdStatus: {}, iwinfo: {}, devs: { eth1: dev(t * 10, t * 10), 'eth1.3': dev(t, t * 9, vlan), eth2: dev(t * 4, t * 4), 'eth2.3': dev(t, t * 3, vlan) } });
 	try {
-		const self = Object.create(view);
+		/* A fresh view keeps earlier menu loads from hiding the drawer links. */
+		const self = Object.create(loadView());
 		self.initState({ board: {}, canWrite: false, canRdns: false, mdns: null });
 		const t0 = 1.8e12;
 		for (let k = 0; k < 3; k++) self.ingest(raw(t0 + k * 5000));
@@ -2279,6 +2280,7 @@ test('a line with VLANs to take off: the poll\'s rate, each line\'s history and 
 		assert.deepEqual([ last('up:wan'), last('up:wanb') ], [ [ 72000, 8000 ], [ 24000, 8000 ] ], 'the chart of each');
 		withDom(() => {
 			const d = self.drawerUplink('wanb'), all = texts({ children: d.title.concat(d.body) }).join(' | ');
+			assert.deepEqual(d.body[0].children.map(a => a.attrs.href), [ '/cgi-bin/luci/admin/network/network', '/cgi-bin/luci/admin/status/realtime' ]);
 			assert.ok(all.includes('| 24.0 kbit/s |') && all.includes('| 8 kbit/s |') && !all.includes('32.0 kbit/s'), 'the other line\'s details: ' + all.slice(0, 200));
 		});
 		/* and no place reads a line's device for its rate: all of them go through model.lineRate */
