@@ -602,6 +602,11 @@ function routes(answers) {
 		if (typeof r !== 'object' || Array.isArray(r) || r.family !== fam || r.dst != null || r.table !== RT_TABLE_MAIN || r.type !== RTN_UNICAST) continue;
 		const m = r.priority ?? 0;
 		out.push({ family: fam === AF_INET ? 4 : 6, dev: netdev(r.oif), metric: Number.isInteger(m) && m >= 0 ? m : 0 });
+		const hops = r.multipath;
+		if (fam === AF_INET && r.oif == null && Array.isArray(hops) && hops.length >= 2 && hops.length <= 5 &&
+		    hops.every(h => h && netdev(h.dev) && Number.isInteger(h.weight) && h.weight >= 1 && h.weight <= 256) &&
+		    new Set(hops.map(h => h.dev)).size === hops.length)
+			out[out.length - 1].multipath = hops.map(h => ({ dev: h.dev, weight: h.weight }));
 	}
 	return out;
 }

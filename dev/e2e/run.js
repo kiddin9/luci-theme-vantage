@@ -842,6 +842,28 @@ async function runSuite(driver, baseUrl) {
 		await hideDetails('scenario=router&theme=bootstrap', 'Bootstrap');
 	});
 
+	await run('Multi-WAN: IPv4 weights follow each line and disappear when the lookup fails', async () => {
+		const page = await driver.newPage({ viewport: { width: 1440, height: 900 } });
+		try {
+			await page.goto(baseUrl + '/?scenario=weighted');
+			await waitReady(page);
+			const labels = () => page.evaluate(() => Array.from(document.querySelectorAll('.vt-node-gw .vt-node-tag'))
+				.filter(n => n.getBoundingClientRect().width > 0).map(n => [ n.textContent, n.scrollWidth <= n.clientWidth + 1 ]));
+			const expected = [ [ 'IPv4 weight 2', true ], [ 'IPv4 weight 1', true ] ];
+			assert.deepEqual(await labels(), expected);
+			await page.setViewport(380, 800);
+			await waitLayout(page);
+			assert.deepEqual(await labels(), expected);
+			await page.evaluate(async () => { window.__vantageRoutesLost = true; await window.__vantageTriggerPoll(); });
+			await waitLayout(page);
+			assert.deepEqual(await labels(), [ [ 'default route', true ] ], 'no stale weights');
+			await page.evaluate(async () => { window.__vantageRoutesLost = false; await window.__vantageTriggerPoll(); });
+			await waitLayout(page);
+			assert.deepEqual(await labels(), expected);
+			assert.deepEqual(page.pageErrors, []);
+		} finally { await page.close(); }
+	});
+
 	await run('Multi-WAN: secondary rates follow their wire and the switch port supplies link speed', async () => {
 		const page = await driver.newPage({ viewport: { width: 1440, height: 900 } });
 		try {

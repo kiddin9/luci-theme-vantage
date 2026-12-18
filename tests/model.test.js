@@ -315,6 +315,28 @@ test('extraUplinks: failover by metric, the backup line beside the main one with
 	assert.deepEqual(model.extraUplinks(ifaces, {}, [], null), []);
 });
 
+test('IPv4 route weights require a complete match to distinct live uplinks (#270)', () => {
+	const ifaces = [ LAN, wanIf('wanb', 'eth2', 20), wanIf('wan', 'eth1', 10) ];
+	const hops = [ { dev: 'eth2', weight: 1 }, { dev: 'eth1', weight: 2 } ];
+	const weights = (multipath, route, extra = {}) => model.build({
+		ifaces, devs: { eth1: { carrier: true }, eth2: { carrier: true } },
+		routes: [ { family: 4, dev: null, metric: 0, multipath, ...route } ], ...extra
+	}).uplinks.map(x => x.routeWeight);
+	assert.deepEqual(weights(hops), [ 2, 1 ]);
+	assert.deepEqual(weights([ ...hops ].reverse()), [ 2, 1 ], 'device identity, not hop order');
+	assert.deepEqual(weights([ ...hops, { dev: 'eth3', weight: 5 } ], {}, {
+		ifaces: [ ...ifaces, wanIf('lte', 'eth3', 30) ]
+	}), [ 2, 1, 5 ]);
+	const none = [ undefined, undefined ];
+	for (const bad of [ null, [], [ hops[0] ], [ hops[0], hops[0] ], [ ...hops, { dev: 'tun0', weight: 1 } ],
+		[ hops[0], null ], [ hops[0], { dev: 'eth1', weight: '2' } ], [ hops[0], { dev: 'eth1', weight: 257 } ] ])
+		assert.deepEqual(weights(bad), none);
+	assert.deepEqual(weights(hops, { family: 6 }), none);
+	assert.deepEqual(weights(hops, { dev: 'eth1' }), none);
+	assert.deepEqual(weights(hops, {}, { devs: { eth2: { carrier: false } } }), none);
+	assert.deepEqual(weights(hops, {}, { routes: [] }), none);
+});
+
 test('extraUplinks: two lines with equal metrics (mwan3) are both lines, wan the main one by name', () => {
 	const [ main, ...extra ] = lines([ wanIf('isp2', 'eth2', 0), wanIf('wan', 'eth1', 0), LAN ]);
 	assert.equal(main.iface, 'wan');

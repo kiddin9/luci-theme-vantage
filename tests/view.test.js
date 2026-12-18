@@ -1646,6 +1646,7 @@ test('other lines: a deep link opens a line the device has, the main one by its 
 const pathEl = () => ({ textContent: '', attrs: {}, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });
 const pathHero = lines => new Proxy({ lines: lines || [], radios: [] }, { get: (t, k) => k in t ? t[k] : (t[k] = pathEl()) });
 const pathLine = id => ({ id, el: pathEl(), kicker: pathEl(), title: pathEl(),
+	weight: pathEl(),
 	dnVal: pathEl(), dnUnit: pathEl(), upVal: pathEl(), upUnit: pathEl(), linkMeta: pathEl() });
 const LAN = { name: 'lan', proto: 'static', dev: 'br-lan', up: true, ipv4: '192.0.2.1/24' };
 
@@ -1671,6 +1672,17 @@ test('other lines: each node shows its name, its own address and live rates, wir
 		[ '0', 'bit/s', '0', 'bit/s' ], 'an idle line shows zero in both directions');
 	assert.equal(l.el.attrs['class'], 'vt-node vt-node-gw vt-node-line vt-node-off', 'no carrier');
 	assert.deepEqual([ b.active, l.active ], [ true, false ]);
+	assert.equal(h.gwTag.textContent, 'default route');
+	assert.equal(b.weight.hidden, true);
+	wan.routeWeight = 2;
+	wanb.routeWeight = 1;
+	self.updateHero();
+	assert.deepEqual([ h.gwTag.textContent, b.weight.textContent, b.weight.hidden, l.weight.hidden ],
+		[ 'IPv4 weight 2', 'IPv4 weight 1', false, true ]);
+	delete wan.routeWeight;
+	delete wanb.routeWeight;
+	self.updateHero();
+	assert.deepEqual([ h.gwTag.textContent, b.weight.textContent, b.weight.hidden ], [ 'default route', '', true ]);
 	/* one wire per line into the device, numbered for nesting */
 	assert.deepEqual(self.wireList().filter(w => w.line != null).map(w => [ w.key, w.from === h.lines[w.line].el, w.to === h.ap, w.speed ]),
 		[ [ 'l:wanb', true, true, 2 ], [ 'l:lte', true, true, 1 ], [ 'l:gone', true, true, 1 ] ]);

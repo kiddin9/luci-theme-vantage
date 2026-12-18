@@ -846,7 +846,14 @@ percent smaller than the text around it so it looks the same size.
 - **Lines to the internet**: every up interface with a default route in
   the main table is a line, the main one first and at most four beside it.
   Lines rank by lowest metric; on a tie the kernel's own answer
-  (`luci.vantage routes`) decides, then the name. wan6 on wan's device and
+  (`luci.vantage routes`) decides, then the name. When the main IPv4
+  default route has multiple next hops, each participating line shows
+  its **IPv4 weight** (#270). The main line must be one of them and
+  each next hop must match a different up line by its L3 device. A
+  missing match, lost carrier or failed lookup hides all the weights.
+  These are the kernel's relative route weights. They say nothing about
+  traffic shares, vendor settings or rules that select another table.
+  wan6 on wan's device and
   IPv6 on the port under PPPoE are part of their line, and so is 6rd, 6in4
   or 6to4 IPv6 when there's only one line. A softwire (DS-Lite, MAP-E, 464XLAT) carries the line's IPv4. A VPN
   that holds the route ordinary traffic takes is a full tunnel, drawn as a
@@ -1567,7 +1574,10 @@ percent smaller than the text around it so it looks the same size.
   swconfig may still apply it): a port in one VLAN carries that VLAN
   alone, which the uplink's rate by its switch port needs (#166).
   `routes` returns the default route the kernel takes to the internet,
-  for IPv4 and IPv6 (family, device and metric; no gateways): one
+  for IPv4 and IPv6. Each answer has a family, device and metric.
+  For an IPv4 multipath default with two to five distinct devices, the
+  optional `multipath` list names only each device and its weight (1 to
+  256). Gateways and other next-hop attributes stay on the router. One
   read-only lookup a family (RTM_GETROUTE with RTM_F_FIB_MATCH, as `ip
   route get fibmatch`) of a documentation address no network uses, kept
   when the answer is a unicast default route in the main table; the work

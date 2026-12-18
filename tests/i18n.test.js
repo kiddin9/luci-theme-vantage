@@ -235,3 +235,11 @@ test('i18n: parsePo reads what gettext reads', () => {
 	assert.ok(e.find(x => x.id === 'Old').obsolete);
 	assert.throws(() => C.parsePo('msgid "x"\nmsgstr "\\q"\n', 'bad.po'), /unsupported escape/);
 });
+
+test('i18n: the multipath WAN weight reaches the German LuCI catalogue (#270)', () => {
+	const po = fs.readFileSync(path.join(ROOT, 'luci-app-vantage/po/de/vantage.po'), 'utf8');
+	const messages = new Map(C.lmoEntries(po));
+	const format = messages.get(C.sfh('IPv4 weight %d'));
+	assert.ok(format, 'missing IPv4 weight label');
+	assert.equal(format.replace('%d', '2'), 'IPv4-Gewicht 2');
+});
