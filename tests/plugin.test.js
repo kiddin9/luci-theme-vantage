@@ -1962,3 +1962,28 @@ test('wired: a router without bridges does not report unavailable when AF_BRIDGE
 	assert.deepEqual(spawnUcodeReply({ method: 'wired', fdb: null }, false), { hosts: [] }, 'no bridges: empty, not unavailable');
 	assert.deepEqual(spawnUcodeReply({ method: 'wired', fdb: null }), { hosts: [], unavailable: true }, 'with bridges: failed dump is unavailable');
 });
+
+test('device icons: the picker, replay and rpcd agree on manual appliance icons (#304)', { skip: NO_UCODE }, () => {
+	const ids = [ 'nas', 'vacuum', 'humidifier', 'printer3d', 'mediaserver', 'homeassistant', 'fridge', 'oven',
+		'netswitch', 'server', 'sbc', 'dish', 'cctv', 'doorbell', 'plug', 'thermostat', 'aircon', 'washer', 'solar', 'car', 'headphones', 'ereader' ];
+	const paths = load('vantage.kit').ICONS;
+	assert.equal(new Set(ids.map(id => JSON.stringify(paths[id]))).size, ids.length);
+	assert.deepEqual(names.ICONS, shim.ICONS);
+	const cases = [];
+	for (const icon of ids) {
+		assert.ok(Array.isArray(paths[icon]) && paths[icon].length > 0, icon);
+		assert.equal(names.validIcon(icon), icon);
+		assert.equal(names.validPortIcon(icon), icon);
+		cases.push({ method: 'set_alias', args: { mac: MAC, name: 'Lab', icon } },
+			{ method: 'set_port', args: { device: 'lan2', name: 'Lab', icon } });
+	}
+	const replay = runShim(cases), actual = runUcode(cases);
+	assert.equal(actual.length, cases.length);
+	for (const [ i, saved ] of replay.entries()) {
+		assert.equal(actual[i].reverted, undefined);
+		assert.deepEqual(saved, { ...actual[i], reverted: false });
+		assert.equal(saved.committed, true);
+		assert.equal(saved.reply.ok, true);
+		assert.equal(saved.sections[0].icon, cases[i].args.icon);
+	}
+});

@@ -842,6 +842,82 @@ async function runSuite(driver, baseUrl) {
 		await hideDetails('scenario=router&theme=bootstrap', 'Bootstrap');
 	});
 
+	await run('device icons: the picker wraps on a phone and keeps the selected appliance across a poll', async () => {
+		const page = await driver.newPage({ viewport: { width: 320, height: 800 } });
+		try {
+			await page.goto(baseUrl + '/?scenario=router');
+			await waitReady(page);
+			const result = await page.evaluate(async () => {
+				const v = window.__vantageView;
+				v.openDrawer('client', v.m.clients[0].mac);
+				v.el.renameBtn.click();
+				const buttons = () => Array.from(document.querySelectorAll('.vt-drawer .vt-icon-pick'));
+				const pick = buttons().find(b => b.title === '3D printer');
+				pick.click();
+				await window.__vantageTriggerPoll();
+				await new Promise(resolve => requestAnimationFrame(resolve));
+				const row = document.querySelector('.vt-drawer .vt-icon-picks');
+				return { fits: row.clientWidth > 0 && row.scrollWidth <= row.clientWidth + 1,
+					pressed: buttons().filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.title),
+					drawn: buttons().filter(b => b.getClientRects().length && b.querySelector('svg path')).length };
+			});
+			assert.deepEqual(result, { fits: true, pressed: [ '3D printer' ], drawn: 35 });
+			assert.deepEqual(page.consoleErrors, []);
+			assert.deepEqual(page.pageErrors, []);
+		} finally { await page.close(); }
+	});
+
+	await run('paired AP: observed link and delivery counters survive a poll on a phone', async () => {
+		const page = await driver.newPage({ viewport: { width: 320, height: 800 } });
+		try {
+			await page.goto(baseUrl + '/?scenario=apstats');
+			await waitReady(page);
+			const info = await page.evaluate(async () => {
+				const v = window.__vantageView;
+				const c = v.m.clients.find(x => x.mac === '00:00:5e:00:53:41');
+				const mark = () => Array.from(document.querySelectorAll('#vt-clients .vt-pill')).some(el =>
+					el.title === 'Wi-Fi 4 link observed on a Wi-Fi 6 radio' && el.getClientRects().length);
+				const before = mark();
+				v.openDrawer('client', c.mac);
+				await window.__vantageTriggerPoll();
+				await new Promise(resolve => requestAnimationFrame(resolve));
+				const details = Array.from(document.querySelectorAll('.vt-drawer .vt-kv dd')).filter(el =>
+					/link observed|retries/.test(el.textContent));
+				const values = Array.from(document.querySelectorAll('.vt-drawer .vt-kv dd')).filter(el =>
+					el.getClientRects().length && (el.textContent === '0 dBm' || el.textContent === '80 MHz'));
+				return { before, after: mark(), counts: details.map(el => el.textContent), radio: values.map(el => el.textContent),
+					fits: details.every(el => el.getClientRects().length && el.scrollWidth <= el.clientWidth + 1) };
+			});
+			assert.deepEqual(info, { before: true, after: true,
+				radio: [ '80 MHz', '0 dBm' ], counts: [ 'Wi-Fi 4 link observed on a Wi-Fi 6 radio', '800 sent · 400 retries · 200 failed' ], fits: true });
+			assert.deepEqual(page.consoleErrors, []);
+			assert.deepEqual(page.pageErrors, []);
+		} finally { await page.close(); }
+	});
+
+	await run('Multi-WAN: a custom-named second line keeps its own address through failover', async () => {
+		const page = await driver.newPage({ viewport: { width: 1440, height: 900 } });
+		try {
+			await page.goto(baseUrl + '/?scenario=failover');
+			await waitReady(page);
+			const state = () => page.evaluate(() => {
+				const main = document.querySelector('.vt-node-gw:not(.vt-node-line)');
+				return [ main.querySelector('.vt-node-title').textContent, main.title,
+					document.querySelector('.vt-node-ap .vt-node-addr').textContent,
+					document.querySelectorAll('.vt-node-gw').length ];
+			});
+			const both = [ '203.0.113.10', 'Gateway 203.0.113.1', '192.0.2.1', 2 ];
+			assert.deepEqual(await state(), both);
+			for (let i = 0; i < 3; i++) {
+				await page.evaluate(() => window.__vantageTriggerPoll());
+				await waitLayout(page);
+				assert.deepEqual(await state(), i === 2 ? both : [ '203.0.113.18', 'Gateway 203.0.113.17', '192.0.2.1', 1 ]);
+			}
+			assert.deepEqual(page.consoleErrors, []);
+			assert.deepEqual(page.pageErrors, []);
+		} finally { await page.close(); }
+	});
+
 	await run('Multi-WAN: IPv4 weights follow each line and disappear when the lookup fails', async () => {
 		const page = await driver.newPage({ viewport: { width: 1440, height: 900 } });
 		try {

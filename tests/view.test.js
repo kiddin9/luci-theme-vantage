@@ -1757,6 +1757,26 @@ test('the path: a line shows its own address and this device its LAN address; an
 	const gw = { mac: '00:00:5e:00:53:fe', name: 'home-router', nameSource: 'dhcp', port: 'lan1', gateway: true };
 	assert.deepEqual(node(run({ wired: false, uplink: lan, uplinks: [ lan ], networks: [], wiredHosts: [ gw ] })), [ 'Gateway', 'home-router', '192.0.2.1', null, '192.0.2.4' ]);
 	assert.deepEqual(node(run({ wired: false, uplink: lan, uplinks: [ lan ], networks: [], wiredHosts: [] })), [ 'Gateway', '192.0.2.1', 'Reachability not probed', null, '192.0.2.4' ]);
+
+	/* Keep only an observed WAN role while that route survives. */
+	const reserve = Object.assign(LINE('spare', 'eth2', 20), { isWan: false });
+	const paint = (active, other) => {
+		again.hero = pathHero(other ? [ ln(other.iface) ] : []);
+		again.m = Object.assign({}, again.m, { uplink: active, uplinks: other ? [ active, other ] : [ active ] });
+		again.updateHero();
+		return node(again.hero);
+	};
+	assert.equal(paint(reserve)[0], 'Gateway', 'a lone gateway is not evidence of failover');
+	for (const change of [ { up: false }, { defaultRoute: false }, { l3dev: 'eth3' }, { gateway: '203.0.113.29' }, { iface: 'another' } ]) {
+		paint(wan, reserve);
+		assert.equal(paint(reserve)[0], 'Internet');
+		assert.equal(paint({ ...reserve, ipv4: [ '203.0.113.25/29' ] })[1], '203.0.113.25');
+		assert.equal(paint({ ...reserve, ...change })[0], 'Gateway');
+		assert.equal(paint(reserve)[0], 'Gateway', 'a former line does not stay marked');
+	}
+	paint(wan, lan);
+	assert.deepEqual(paint(lan), [ 'Gateway', '192.0.2.1', 'Reachability not probed', null, '192.0.2.4' ]);
+
 });
 
 test('no Wi-Fi: the path has the Wired branch too, even beside a network called wired (#98)', t => {
@@ -5186,9 +5206,28 @@ test('a port\'s name (#196): the form a device\'s name has, with an access point
 		assert.deepEqual(f.ui.editing, { port: 'lan3' });
 		const input = slot.find('vt-rename-input')[0], picks = slot.find('vt-icon-pick');
 		assert.deepEqual([ input.value, input.getAttribute('aria-label'), input.getAttribute('placeholder') ], [ 'Upstairs access point', 'Port name', 'e.g. Upstairs access point' ]);
-		assert.deepEqual(picks.map(b => b.getAttribute('aria-label')), load('vantage.names').PORT_ICONS);
+		assert.deepEqual(picks.map(b => b.getAttribute('data-icon')), load('vantage.names').PORT_ICONS);
+		assert.deepEqual(picks.map(b => b.getAttribute('aria-label')), [
+			'ap', 'phone', 'laptop', 'tablet', 'desktop', 'tv', 'speaker', 'printer', 'camera', 'console', 'watch', 'iot', 'router', 'device',
+			'NAS', 'Robot vacuum', 'Humidifier', '3D printer', 'Media server', 'Home Assistant', 'Refrigerator', 'Oven',
+			'Network switch', 'Rack server', 'Single-board computer', 'Satellite dish', 'Security camera', 'Video doorbell', 'Smart plug', 'Thermostat', 'Air conditioner', 'Washing machine', 'Solar panel', 'Car', 'Headphones', 'E-reader'
+		]);
+		assert.ok(picks.every(b => b.getAttribute('title') === b.getAttribute('aria-label')));
 		assert.deepEqual(picks.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.getAttribute('aria-label')), [ 'ap' ], 'the stored icon is the pressed one');
 		assert.ok(slot.find('vt-btn-ghost').some(b => b.textContent === 'Remove name'), 'a stored name can be removed');
+		picks.find(b => b.getAttribute('aria-label') === '3D printer').on.click();
+		assert.deepEqual(picks.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.getAttribute('data-icon')), [ 'printer3d' ]);
+		const caption = slot.find('vt-icon-name')[0];
+		assert.equal(caption.textContent, '3D printer');
+		const pick = picks.find(b => b.getAttribute('data-icon') === 'plug');
+		pick.on.focus();
+		assert.equal(caption.textContent, 'Smart plug');
+		pick.on.blur();
+		assert.equal(caption.textContent, '3D printer');
+		pick.on.click();
+		assert.equal(caption.textContent, 'Smart plug');
+		pick.on.click();
+		assert.equal(caption.textContent, 'Automatic');
 		picks.find(b => b.getAttribute('aria-label') === 'router').on.click();
 		input.value = 'Desk switch';
 		input.on.keydown({ key: 'Enter', preventDefault() {} });
@@ -7912,3 +7951,42 @@ test('crash: asked once, at load, never by the poll; a failed call is no answer'
 	/* the health checks see it on every repaint */
 	assert.equal(src.split('insight.health(').length - 1, src.split('crash: st.crash').length - 1);
 });
+
+test('paired AP: observed link warning and frame counts reach the row and drawer (#307, #309)', t => withFakeDom(() => {
+	const savedL = global.L;
+	global.L = { url: (...p) => '/cgi-bin/luci/' + p.join('/') };
+	t.after(() => { global.L = savedL; });
+	const self = Object.create(dview);
+	self.st = { staRates: {}, devRates: {}, clientHist: {}, gone: [] };
+	self.ui = {};
+	self.el = {};
+	self.quiet = {};
+	self.canWrite = false;
+	const tree = list => { const n = new FNode('x'); append(n, list); return n; };
+	const accessPoint = hall();
+	accessPoint.report.ssids[0].htmode = 'HE80';
+	const station = accessPoint.report.stations[0];
+	Object.assign(station, { rxPhy: { ht: true }, txPhy: { ht: true }, txPackets: 800, txFailed: 200, txRetries: 400 });
+	const draw = () => {
+		self.m = apModel({ aps: [ accessPoint ] });
+		const c = self.m.clients.find(c => c.ap);
+		return { row: tree(self.clientCells(c, 0)), body: tree(self.drawerClient(c.mac).body) };
+	};
+	const { row, body } = draw();
+	assert.ok(row.find('vt-pill').some(n => n.getAttribute('title') === 'Wi-Fi 4 link observed on a Wi-Fi 6 radio'));
+	assert.match(body.textContent, /Wi-Fi 4 link observed on a Wi-Fi 6 radio/);
+	assert.match(body.textContent, /800 sent · 400 retries · 200 failed/);
+	assert.match(body.textContent, /80 MHz/);
+	assert.doesNotMatch(body.textContent, /Tx power/);
+	Object.assign(accessPoint.report.ssids[0], { htmode: 'HE80+80', txpower: 0 });
+	const wide = draw().body.textContent;
+	assert.ok(wide.includes('80+80 MHz'));
+	assert.ok(wide.includes('Tx power0 dBm'));
+	Object.assign(station, { txPackets: 0, txRetries: null, txFailed: 0, rxPhy: null });
+	const partial = draw();
+	assert.doesNotMatch(partial.body.textContent, /link observed/);
+	assert.match(partial.body.textContent, /0 sent · — retries · 0 failed/);
+	delete station.txPackets;
+	delete station.txFailed;
+	assert.doesNotMatch(draw().body.textContent, /Frames to device/);
+}));
