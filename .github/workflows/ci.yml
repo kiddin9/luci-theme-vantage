@@ -171,6 +171,60 @@ jobs:
           PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
         run: node dev/e2e/run.js --browsers chromium,firefox,webkit
 
+  # Advisory only. Keep the diff visible when a failed check prevented a build.
+  impact:
+    name: PR impact
+    needs: build
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Checkout the merge and its parents
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Collect package downloads for these exact revisions
+        if: needs.build.result == 'success'
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch_sizes() {
+            local side=$1 run=$2 sdk dir
+            for sdk in "$SDK_APK" "$SDK_IPK"; do
+              dir="impact/$side/vantage-$sdk"
+              if gh run download "$run" -R "$GITHUB_REPOSITORY" -n "vantage-$sdk" -D "$dir.partial"; then
+                mv "$dir.partial" "$dir"
+              else
+                echo "::notice::No $side artifact available for $sdk"
+              fi
+            done
+          }
+          fetch_sizes pr "$GITHUB_RUN_ID"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&status=success&head_sha=$BASE" \
+            --jq '.workflow_runs[0].id // empty') || run=''
+          if [[ "$run" =~ ^[0-9]+$ ]]; then
+            fetch_sizes base "$run"
+          else
+            echo "::notice::No successful main build found for the PR base"
+          fi
+
+      - name: Summarize grant, test and package changes
+        run: node dev/ci/pr-impact.js "$BASE" "$GITHUB_SHA" "$RUNNER_TEMP/impact" >> "$GITHUB_STEP_SUMMARY"
+
   build:
     # named by OpenWrt line, not point release: the main branch's ruleset
     # requires these names, so an SDK update does not change them
