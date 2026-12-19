@@ -902,8 +902,8 @@ a.vt-crumb:hover { color: var(--text); }
 .vt-appear-set > .vt-appear-note, .vt-pref-binary > .vt-appear-check { margin-top: .625rem; }
 /* Compare with the browser's own text size, before scaling the page. */
 .vt-text-probe { position: absolute; visibility: hidden; font-size: medium; }
-.vt-appear-ver {
-	display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+.vt-appear-ver, fieldset[aria-describedby="vt-update-help"] {
+	display: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
 	margin: 0; color: var(--text); font-size: var(--fs-sm);
 }
 .vt-appear-num { direction: ltr; font-size: var(--fs-md); font-weight: 600; }
