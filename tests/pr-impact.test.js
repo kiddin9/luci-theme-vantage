@@ -176,6 +176,8 @@ test('the impact report runs only on PRs and never needs a write token, signing 
 	assert.match(job, /permissions:\n      contents: read\n      actions: read\n/);
 	assert.doesNotMatch(job, /: write|secrets\.|environment:|sdk-build\.sh|pull_request_target/);
 	assert.match(job, /fetch-depth: 2\n +persist-credentials: false/);
+	assert.doesNotMatch(job, /pull_request\.base\.sha/);
+	assert.match(job, /git rev-parse --verify "\$\{GITHUB_SHA\}\^1"/);
 	assert.match(job, /event=push&branch=main&status=success&head_sha=\$BASE/);
 	assert.match(job, /node dev\/ci\/pr-impact\.js "\$BASE" "\$GITHUB_SHA".*GITHUB_STEP_SUMMARY/);
 });

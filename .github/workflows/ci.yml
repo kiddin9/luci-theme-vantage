@@ -181,14 +181,19 @@ jobs:
     permissions:
       contents: read
       actions: read
-    env:
-      BASE: ${{ github.event.pull_request.base.sha }}
     steps:
       - name: Checkout the merge and its parents
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
+
+      - name: Resolve the merge base
+        run: |
+          set -euo pipefail
+          # Compare against the exact main commit merged into GITHUB_SHA;
+          # the event's base SHA can lag behind main and sit outside depth 2.
+          echo "BASE=$(git rev-parse --verify "${GITHUB_SHA}^1")" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
